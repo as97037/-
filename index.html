@@ -1233,14 +1233,28 @@
                 '小計', '總計', '合計', '總金額', '總額', '總價', '訂單金額', '付款金額',
                 '結帳金額', '消費金額', '消費總計', '商品總計', '商品金額', '應付金額',
                 '實付金額', '應付', '實付', '找零', '刷卡', '發票', '統編',
-                '統一編號', '載具', '折扣碼', '運費折抵', '訂單編號', '日期', '時間',
+                '統一編號', '載具', '折扣碼', '運費折抵', '訂單編號', '訂單詳情', '明細詳情',
+                '日期', '時間', '已上線', '已上架', '已上限', '已上', '已下單', '已完成', '已付款', '已出貨',
                 'subtotal', 'total', 'grandtotal', 'amountdue', 'tax', 'change', 'visa', 'mastercard'
             ];
 
-            // 去除所有空白字元並轉小寫，避免中文 OCR 辨識成「總 金 額」而漏抓
+            // 去除所有空白與標點字元並轉小寫，同時處理常見中文 OCR 誤認字（如 總/摠、額/顔）
+            const normalizeForCheck = (str) => {
+                return (str || '')
+                    .replace(/[\s:：·•\-–—<>＜＞()（）【】[\]]+/g, '')
+                    .replace(/[摠總]/g, '總')
+                    .replace(/[顔額]/g, '額')
+                    .toLowerCase();
+            };
+
             const isSummaryOrMeta = (str) => {
-                const compact = (str || '').replace(/\s+/g, '').toLowerCase();
-                return ignoreKeywords.some(kw => compact.includes(kw));
+                const compact = normalizeForCheck(str);
+                if (!compact) return true;
+                if (ignoreKeywords.some(kw => compact.includes(kw))) return true;
+                // 過濾訂單編號或代碼型雜訊（例如 < HM-65082465 o、HM-65012731、#123456）
+                if (/^(?:hm|no|id|ord)?[-_]?\d{5,}[a-z]?$/i.test(compact)) return true;
+                if (/^[a-z]{1,4}-\d{4,}/i.test(compact)) return true;
+                return false;
             };
 
             const items = [];
@@ -1249,7 +1263,13 @@
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
 
-                // 略過明顯的非品項彙總行（無視字元間空白）
+                // 略過頂部返回列或訂單編號行（如 < HM-65082465 o）
+                if (/^[<＜〈]\s*[a-z0-9\-_]+/i.test(line)) {
+                    pendingName = '';
+                    continue;
+                }
+
+                // 略過明顯的非品項彙總行（無視字元間空白與同形誤認字）
                 if (isSummaryOrMeta(line)) {
                     pendingName = '';
                     continue;
@@ -1263,8 +1283,9 @@
                     const numStr = priceMatch[2].replace(/,/g, '');
                     const priceVal = parseFloat(numStr);
 
-                    // 過濾異常大數字（如電話、日期、訂單號）或 0
-                    if (isNaN(priceVal) || Math.abs(priceVal) > 500000) {
+                    // 過濾 0 元或異常大數字（如電話、日期、訂單號）
+                    if (isNaN(priceVal) || priceVal === 0 || Math.abs(priceVal) > 500000) {
+                        pendingName = '';
                         continue;
                     }
 
@@ -1276,16 +1297,27 @@
 
                     if (namePart && namePart.length >= 1) {
                         // 清理常見數量雜訊並保留品名
-                        namePart = namePart.replace(/^[\d.\-*•]+\s*/, '').trim();
-                        if (namePart && !isSummaryOrMeta(namePart)) {
+                        namePart = namePart.replace(/^[\d.\-*•<＜]+\s*/, '').trim();
+                        // 過濾純英數代碼（如 HM-65082465 o）或純單一無意義短字
+                        const isCodeNoise = /^[a-z]{1,4}[-_]\d{4,}(?:\s*[a-z])?$/i.test(namePart);
+                        if (namePart && !isCodeNoise && !isSummaryOrMeta(namePart)) {
                             items.push({ name: namePart, price: priceVal });
                         }
                     }
                 } else {
-                    // 若整行沒有價格，暫存作為下一行純金額的品名（排除純符號或過短雜訊）
-                    if (line.length >= 2 && !/^[\d\s\-/:.]+$/.test(line)) {
+                    // 若整行沒有價格，暫存作為下一行純金額的品名（排除純符號、訂單號或過短雜訊）
+                    if (line.length >= 2 && !/^[\d\s\-/:.]+$/.test(line) && !/^[<＜〈]/.test(line) && !isSummaryOrMeta(line)) {
                         pendingName = line;
                     }
+                }
+            }
+
+            // 額外防呆：若最後一筆項目的金額剛好等於前面所有項目總和（例如「總金額 15089」），自動剔除該彙總行
+            if (items.length >= 2) {
+                const lastItem = items[items.length - 1];
+                const prevSum = items.slice(0, -1).reduce((sum, it) => sum + it.price, 0);
+                if (Math.abs(lastItem.price - prevSum) < 0.01) {
+                    items.pop();
                 }
             }
 
