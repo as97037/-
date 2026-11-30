@@ -1,0 +1,2338 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>收據/訂單分帳助手 | Receipt & Bill Splitter</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts (Plus Jakarta Sans, Noto Sans TC & JetBrains Mono) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <!-- 引入 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+            background-color: #f3f5f9;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.08) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(168, 85, 247, 0.08) 0px, transparent 50%);
+            background-attachment: fixed;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', 'Plus Jakarta Sans', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* 載入動畫 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.7; }
+            50% { transform: scale(1.08); opacity: 0.3; }
+            100% { transform: scale(0.95); opacity: 0.7; }
+        }
+        .animate-pulse-ring {
+            animation: pulse-ring 2s infinite ease-in-out;
+        }
+        /* 卡片進場微動畫 */
+        @keyframes fadeSlideUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-view {
+            animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* 擬真收據鋸齒底邊效果 */
+        .receipt-edge {
+            position: relative;
+        }
+        .receipt-edge::after {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: -10px;
+            height: 10px;
+            background: linear-gradient(135deg, #ffffff 50%, transparent 50%) 0 0 / 20px 10px repeat-x,
+                        linear-gradient(225deg, #ffffff 50%, transparent 50%) 0 0 / 20px 10px repeat-x;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800">
+    <!-- 頂部品牌與導覽列 -->
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+        <div class="max-w-3xl mx-auto px-4 py-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0">
+                        <i data-lucide="receipt" class="w-5 h-5"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h1 class="text-base sm:text-lg font-extrabold text-slate-900 truncate">BC分帳助手</h1>
+                        <p class="text-[11px] font-medium text-slate-400 truncate">拍照解析明細・一鍵指派結算</p>
+                    </div>
+                </div>
+                <div class="bg-slate-900 text-white px-3.5 py-2 rounded-2xl text-right shrink-0">
+                    <span class="text-[10px] text-slate-400 font-semibold block leading-none mb-1">帳單總額 <span id="headerRateBadge" class="text-indigo-300"></span></span>
+                    <span id="headerTotalAmount" class="font-mono-num text-sm sm:text-base font-extrabold text-emerald-400 leading-none">$0</span>
+                </div>
+            </div>
+
+            <!-- 三步驟膠囊分段導覽列 -->
+            <nav class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/70">
+                <button type="button" id="tab-settings" onclick="switchTab('settings')"
+                        class="py-2 px-2.5 rounded-xl text-xs sm:text-sm bg-white text-slate-900 shadow-sm font-bold transition flex items-center justify-center gap-1.5">
+                    <span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-[11px] font-mono-num font-extrabold flex items-center justify-center shrink-0">1</span>
+                    <span class="truncate">成員與設定</span>
+                </button>
+                <button type="button" id="tab-items" onclick="switchTab('items')"
+                        class="py-2 px-2.5 rounded-xl text-xs sm:text-sm text-slate-500 font-semibold transition flex items-center justify-center gap-1.5 relative">
+                    <span class="w-5 h-5 rounded-full bg-slate-300/70 text-slate-600 text-[11px] font-mono-num font-extrabold flex items-center justify-center shrink-0">2</span>
+                    <span class="truncate">掃描與分帳</span>
+                    <span id="badgeUnassigned" class="hidden px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-mono-num font-extrabold">0</span>
+                </button>
+                <button type="button" id="tab-summary" onclick="switchTab('summary')"
+                        class="py-2 px-2.5 rounded-xl text-xs sm:text-sm text-slate-500 font-semibold transition flex items-center justify-center gap-1.5">
+                    <span class="w-5 h-5 rounded-full bg-slate-300/70 text-slate-600 text-[11px] font-mono-num font-extrabold flex items-center justify-center shrink-0">3</span>
+                    <span class="truncate">結算明細</span>
+                </button>
+            </nav>
+
+            <!-- 喜歡這個分帳小幫手嗎？橫幅 -->
+            <div class="mt-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-50/95 to-yellow-50/90 border border-amber-200/85 flex items-center justify-between gap-2 shadow-2xs">
+                <div class="flex items-center gap-2 min-w-0">
+                    <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shrink-0">
+                        <i data-lucide="coffee" class="w-3.5 h-3.5"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-extrabold text-amber-950 leading-tight truncate">喜歡這個分帳小幫手嗎？</p>
+                        <p class="text-[10px] font-medium text-amber-800/85 leading-tight truncate">歡迎請作者喝杯咖啡支持開發 ☕</p>
+                    </div>
+                </div>
+                <button type="button" onclick="openCoffeeModal()"
+                        class="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white text-[11px] font-extrabold shadow-2xs transition shrink-0 whitespace-nowrap">
+                    請喝咖啡
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 請作者喝杯咖啡贊助彈窗 -->
+    <div id="coffeeModal" onclick="if(event.target === this) closeCoffeeModal()"
+         class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-100 space-y-4 max-h-[90vh] overflow-y-auto animate-view">
+            <!-- 頂部標籤與關閉按鈕 -->
+            <div class="flex items-center justify-between">
+                <span class="px-3 py-1 rounded-full bg-amber-100/90 text-amber-800 text-xs font-extrabold">支持開發者</span>
+                <button type="button" onclick="closeCoffeeModal()" aria-label="關閉視窗"
+                        class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- 標題與說明 -->
+            <div class="text-center space-y-1.5">
+                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-orange-500/25">
+                    <i data-lucide="coffee" class="w-7 h-7"></i>
+                </div>
+                <h3 class="text-xl font-extrabold text-slate-900 pt-1">請作者喝杯咖啡 ☕</h3>
+                <p class="text-xs text-slate-500 leading-relaxed">
+                    如果「BC分帳助手」幫您省下了計算分攤與催繳的時間，<br class="hidden sm:inline">
+                    歡迎請作者喝杯咖啡，支持持續優化與新功能開發！
+                </p>
+            </div>
+
+            <!-- 三種贊助方案卡片 -->
+            <div id="coffeeTierCards" class="grid grid-cols-3 gap-2.5">
+                <!-- 由 JS 動態渲染 -->
+            </div>
+
+            <!-- QR Code 與提示 -->
+            <div class="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 text-center space-y-2">
+                <img id="coffeeQrImg" src="" alt="贊助 QR Code"
+                     class="w-36 h-36 mx-auto rounded-xl bg-white p-2 border border-slate-200 shadow-2xs object-contain">
+                <p id="coffeeSelectedLabel" class="text-xs font-extrabold text-amber-700">已選擇：美式咖啡 ($30)</p>
+                <p class="text-[11px] text-slate-400">可掃描上方 QR Code 或點擊下方按鈕前往贊助頁面</p>
+            </div>
+
+            <!-- 底部操作按鈕 -->
+            <div class="grid grid-cols-2 gap-3 pt-1">
+                <button type="button" onclick="copyCoffeeLink()"
+                        class="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5">
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                    <span>複製贊助連結</span>
+                </button>
+                <a id="coffeeGoLink" href="https://a.ecpay.tw/eUq2" target="_blank" rel="noopener noreferrer"
+                   class="py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-orange-500/25 transition flex items-center justify-center gap-1.5">
+                    <i data-lucide="heart" class="w-4 h-4 fill-current"></i>
+                    <span>前往贊助</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全域提示訊息 Toast -->
+    <div id="toastContainer" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-3xl w-full mx-auto px-4 pt-5 pb-24">
+
+        <!-- ========================================== -->
+        <!-- 第一頁：成員與付款人設定 (Settings Tab)     -->
+        <!-- ========================================== -->
+        <section id="view-settings" class="space-y-5 animate-view">
+            
+            <!-- 訂單基本資訊 & 付款人設定卡片 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm shadow-slate-200/60 border border-slate-200/70 space-y-5">
+                <div class="flex items-center gap-2.5 text-slate-900 font-extrabold text-base border-b border-slate-100 pb-3.5">
+                    <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <i data-lucide="wallet" class="w-4 h-4"></i>
+                    </div>
+                    <h2>帳單與付款人設定</h2>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- 訂單名稱 -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1.5">訂單 / 聚餐名稱</label>
+                        <div class="relative">
+                            <i data-lucide="tag" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input type="text" id="billTitleInput" placeholder="例如：週五燒肉聚餐、全聯採買" 
+                                   class="w-full pl-10 pr-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-2xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 focus:bg-white transition-all"
+                                   onchange="updateBillSettings()">
+                        </div>
+                    </div>
+
+                    <!-- 誰先墊付的 (Payer) -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1.5">新增收據時的預設墊付人</label>
+                        <div class="relative">
+                            <i data-lucide="credit-card" class="w-4 h-4 text-indigo-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <select id="payerSelect" onchange="updateBillSettings()"
+                                    class="w-full appearance-none pl-10 pr-10 py-2.5 bg-indigo-50/60 border border-indigo-200/80 text-indigo-950 font-bold rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all cursor-pointer">
+                                <!-- 由 JS 動態生成 -->
+                            </select>
+                            <i data-lucide="chevron-down" class="w-4 h-4 text-indigo-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 額外費用比例 (服務費 / 稅金 / 折扣) -->
+                <div class="pt-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label class="text-xs font-bold text-slate-500">額外服務費 / 稅金 / 折扣比例</label>
+                        <div class="flex gap-1.5">
+                            <button type="button" onclick="setExtraRate(0)" class="text-xs px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold transition">免服務費 / 已含稅 0%</button>
+                            <button type="button" onclick="setExtraRate(10)" class="text-xs px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold transition">+10% 服務費</button>
+                            <button type="button" onclick="setExtraRate(-10)" class="text-xs px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 font-semibold transition">-10% 折扣</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div class="relative sm:w-44 shrink-0">
+                            <input type="number" id="extraRateInput" step="0.1" value="0" placeholder="0"
+                                   class="font-mono-num w-full px-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 focus:bg-white transition-all pr-8"
+                                   onchange="updateBillSettings()">
+                            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">%</span>
+                        </div>
+                        <p class="text-xs text-slate-400 leading-relaxed">正數為加成（如 10% 服務費），負數為折扣，系統會自動依各人消費比例分攤。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 參與分帳成員設定卡片 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm shadow-slate-200/60 border border-slate-200/70 space-y-5">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                    <div class="flex items-center gap-2.5 text-slate-900 font-extrabold text-base">
+                        <div class="w-8 h-8 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
+                            <i data-lucide="users" class="w-4 h-4"></i>
+                        </div>
+                        <h2>參與分帳成員 <span class="text-xs font-bold text-slate-400 ml-1">(<span id="memberCount">0</span> 人)</span></h2>
+                    </div>
+                    <button type="button" onclick="resetDefaultMembers()" class="text-xs font-semibold text-slate-400 hover:text-indigo-600 transition">恢復預設名單</button>
+                </div>
+
+                <!-- 新增成員表單 -->
+                <form onsubmit="addMember(event)" class="flex flex-col sm:flex-row gap-2.5">
+                    <div class="flex-1 flex flex-col sm:flex-row gap-2 min-w-0">
+                        <input type="text" id="newMemberName" placeholder="輸入成員名字（例如：小明）" required maxlength="12"
+                               class="w-full sm:flex-1 min-w-0 px-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-2xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 focus:bg-white">
+                        <!-- 顏色選擇器 -->
+                        <div id="colorPicker" class="flex items-center justify-between sm:justify-start gap-1.5 bg-slate-50/80 px-3 py-2 sm:py-0 rounded-2xl border border-slate-200 overflow-x-auto">
+                            <!-- 由 JS 生成色票按鈕 -->
+                        </div>
+                    </div>
+                    <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-bold rounded-2xl text-sm shadow-md shadow-indigo-500/20 transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>新增成員</span>
+                    </button>
+                </form>
+
+                <!-- 成員列表 -->
+                <div id="memberListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <!-- 由 JS 動態生成成員卡片 -->
+                </div>
+            </div>
+
+            <!-- 下一步按鈕 -->
+            <div class="pt-1">
+                <button type="button" onclick="switchTab('items')" class="w-full py-4 bg-gradient-to-r from-slate-900 to-slate-800 hover:from-indigo-600 hover:to-violet-600 text-white font-bold rounded-2xl shadow-lg shadow-slate-900/15 transition-all duration-300 flex items-center justify-center gap-2 group">
+                    <span>前往上傳收據與分配項目</span>
+                    <i data-lucide="arrow-right" class="w-5 h-5 group-hover:translate-x-1 transition-transform"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 第二頁：上傳收據與項目認領 (Items Tab)       -->
+        <!-- ========================================== -->
+        <section id="view-items" class="hidden space-y-5 animate-view">
+
+            <!-- 圖片上傳 & AI 辨識區塊 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm shadow-slate-200/60 border border-slate-200/70 space-y-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5 font-extrabold text-slate-900">
+                        <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        </div>
+                        <h2>AI 收據 / 訂單截圖辨識</h2>
+                    </div>
+                    <button type="button" onclick="loadSampleReceipt()" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition flex items-center gap-1.5">
+                        <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                        <span>載入範例明細</span>
+                    </button>
+                </div>
+
+                <!-- 拖曳與點擊上傳區 -->
+                <div id="dropZone" onclick="document.getElementById('receiptFileInput').click()"
+                     class="group border-2 border-dashed border-slate-300/90 hover:border-indigo-500 bg-gradient-to-b from-slate-50/60 to-slate-100/40 hover:from-indigo-50/40 hover:to-violet-50/30 rounded-2xl p-6 text-center cursor-pointer transition-all relative overflow-hidden">
+                    <input type="file" id="receiptFileInput" accept="image/*" multiple class="hidden" onchange="handleImageUpload(event)">
+                    
+                    <!-- 預設提示畫面 -->
+                    <div id="uploadPrompt" class="space-y-2.5 py-2">
+                        <div class="w-14 h-14 bg-white rounded-2xl shadow-md shadow-slate-200/80 border border-slate-100 flex items-center justify-center mx-auto text-indigo-600 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
+                            <i data-lucide="camera" class="w-7 h-7"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-slate-800">點擊拍照、選擇圖片（可一次多選），或拖曳至此</p>
+                            <p class="text-xs text-slate-400 mt-1">支援多張紙本收據、電子發票、外送訂單截圖同步高速解析</p>
+                        </div>
+                    </div>
+
+                    <!-- 多圖預覽與辨識狀態畫面 -->
+                    <div id="imagePreviewContainer" class="hidden flex flex-col gap-3 text-left" onclick="event.stopPropagation()">
+                        <div id="thumbnailsStrip" class="flex items-center gap-2.5 overflow-x-auto pb-1">
+                            <!-- 由 JS 動態生成多圖縮圖 -->
+                        </div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-200/60">
+                            <div>
+                                <div id="aiStatusText" class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                                    <span>圖片已就緒</span>
+                                </div>
+                                <p id="aiSubText" class="text-xs text-slate-500 mt-0.5">可繼續加選多張收據，或於下方列表指派成員。</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2 shrink-0">
+                                <button type="button" onclick="document.getElementById('receiptFileInput').click()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5">
+                                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                                    <span>加選圖片</span>
+                                </button>
+                                <button type="button" onclick="clearUploadedImages()" class="px-3 py-2 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-slate-600 text-xs font-bold rounded-xl transition">
+                                    清除圖片
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AI 辨識中 Loading 遮罩 -->
+                    <div id="aiLoadingOverlay" class="hidden absolute inset-0 bg-white/95 backdrop-blur-md flex flex-col items-center justify-center p-4 z-10">
+                        <div class="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center animate-pulse-ring mb-3 shadow-inner">
+                            <i data-lucide="sparkles" class="w-7 h-7 animate-spin"></i>
+                        </div>
+                        <p id="aiLoadingTitle" class="text-sm font-extrabold text-slate-900">Gemini AI 正在並行解析收據明細...</p>
+                        <p id="aiLoadingProgress" class="text-xs text-indigo-600 font-bold mt-1">準備解析中，請稍候</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 消費項目列表與認領區塊 -->
+            <div class="space-y-3.5">
+                <!-- 額外加成快捷調整條 -->
+            <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+                <div class="flex items-center gap-1.5 text-slate-600">
+                    <i data-lucide="percent" class="w-3.5 h-3.5 text-indigo-500"></i>
+                    <span>目前額外加成：<strong id="itemsRateDisplay" class="font-mono-num text-indigo-600">0%</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="setExtraRate(0); renderItems();" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition">設為 0% (已含稅)</button>
+                    <button type="button" onclick="setExtraRate(10); renderItems();" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-bold transition">+10% 服務費</button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <div class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                            </div>
+                            <h2 class="font-extrabold text-slate-900 text-base truncate">收據 / 訂單明細分組</h2>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-full text-xs bg-indigo-50 text-indigo-600 border border-indigo-100 font-mono-num font-extrabold shrink-0 whitespace-nowrap" id="itemCount">0 筆</span>
+                    </div>
+                    <p class="text-xs text-slate-500 leading-relaxed">點選各品項的認領成員，下一頁可指定每張明細由誰先墊付</p>
+                    <div class="grid grid-cols-3 gap-2 pt-0.5">
+                        <button type="button" onclick="addNewEmptyReceipt()" class="text-xs font-bold py-2 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition flex items-center justify-center gap-1 whitespace-nowrap">
+                            <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                            <span>新增明細單</span>
+                        </button>
+                        <button type="button" onclick="assignAllItemsToEveryone()" title="將所有項目設為全員平分" class="text-xs font-bold py-2 px-2 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 transition flex items-center justify-center gap-1 whitespace-nowrap">
+                            <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500"></i>
+                            <span>全部平分</span>
+                        </button>
+                        <button type="button" onclick="clearAllItems()" title="清空所有明細" class="text-xs font-bold py-2 px-2 rounded-xl bg-rose-50/80 border border-rose-200/70 hover:bg-rose-100 text-rose-600 transition flex items-center justify-center gap-1 whitespace-nowrap">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>清空</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 按收據歸納的項目清單容器 -->
+                <div id="itemsListContainer" class="space-y-4">
+                    <!-- 由 JS 動態渲染每一張收據卡片及其所屬項目 -->
+                </div>
+            </div>
+
+            <!-- 前往結算按鈕 -->
+            <div class="pt-2">
+                <button type="button" onclick="switchTab('summary')" class="w-full py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-500/25 transition-all duration-300 flex items-center justify-center gap-2 group">
+                    <span>前往設定墊付人與結算明細</span>
+                    <i data-lucide="arrow-right" class="w-5 h-5 group-hover:translate-x-1 transition-transform"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 第三頁：分帳結算總覽 (Summary Tab)           -->
+        <!-- ========================================== -->
+        <section id="view-summary" class="hidden space-y-6 animate-view">
+
+            <!-- 未認領項目警告提示 -->
+            <div id="unassignedWarningBox" class="hidden bg-amber-50/90 border border-amber-200/90 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
+                <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+                <div class="flex-1">
+                    <h3 class="text-sm font-extrabold text-amber-950">還有 <span id="unassignedWarningCount">0</span> 個項目尚未指派成員！</h3>
+                    <p class="text-xs text-amber-800 mt-0.5 leading-relaxed">未指派的金額（<span id="unassignedWarningAmount" class="font-mono-num font-bold">$0</span>）目前不會計入任何人的應付金額中。</p>
+                    <button type="button" onclick="switchTab('items')" class="mt-2 inline-flex items-center gap-1 text-xs font-extrabold text-amber-900 bg-amber-200/60 hover:bg-amber-200 px-3 py-1 rounded-lg transition">
+                        <span>返回去指派項目</span>
+                        <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 擬真收據風格總覽卡片 -->
+            <div class="bg-white rounded-t-3xl receipt-edge shadow-md shadow-slate-200/70 border-x border-t border-slate-200/80 overflow-hidden mb-3">
+                <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 text-white relative overflow-hidden">
+                    <!-- 裝飾性光暈 -->
+                    <div class="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-indigo-500/20 blur-2xl pointer-events-none"></div>
+                    <div class="absolute -left-10 -bottom-10 w-40 h-40 rounded-full bg-fuchsia-500/15 blur-2xl pointer-events-none"></div>
+
+                    <div class="relative flex items-start justify-between gap-4">
+                        <div>
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-indigo-200 text-[11px] font-bold tracking-wider uppercase mb-2">
+                                <i data-lucide="receipt" class="w-3 h-3"></i>
+                                <span>Receipt Summary</span>
+                            </div>
+                            <h2 id="summaryBillTitle" class="text-2xl font-extrabold tracking-tight text-white">聚餐分帳明細</h2>
+                        </div>
+                        <div class="bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-2xl text-right shrink-0">
+                            <span class="text-[10px] text-indigo-200 font-semibold uppercase tracking-wider block">墊付明細單數</span>
+                            <span id="summaryPayerName" class="font-extrabold text-sm text-white">0 張收據</span>
+                        </div>
+                    </div>
+
+                    <div class="relative grid grid-cols-3 gap-2.5 pt-5 mt-5 border-t border-white/10 text-center">
+                        <div class="bg-white/5 rounded-2xl p-3 border border-white/5">
+                            <span class="text-[11px] text-slate-400 font-medium block mb-0.5">項目小計</span>
+                            <span id="summarySubtotal" class="font-mono-num font-bold text-sm sm:text-base text-slate-100">$0</span>
+                        </div>
+                        <div class="bg-white/5 rounded-2xl p-3 border border-white/5">
+                            <span id="summaryExtraLabel" class="text-[11px] text-slate-400 font-medium block mb-0.5">服務費/稅 (0%)</span>
+                            <span id="summaryExtraAmount" class="font-mono-num font-bold text-sm sm:text-base text-slate-100">$0</span>
+                        </div>
+                        <div class="bg-gradient-to-b from-emerald-500/20 to-emerald-500/10 rounded-2xl p-3 border border-emerald-400/30">
+                            <span class="text-[11px] text-emerald-300 font-bold block mb-0.5">應付總金額</span>
+                            <span id="summaryGrandTotal" class="font-mono-num font-extrabold text-base sm:text-lg text-emerald-400">$0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 轉帳建議區塊 -->
+                <div class="p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dashed border-slate-200">
+                        <div class="flex items-center gap-2 font-extrabold text-slate-900">
+                            <div class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                                <i data-lucide="send" class="w-4 h-4"></i>
+                            </div>
+                            <h2>轉帳結算建議</h2>
+                        </div>
+                        <button type="button" onclick="copySummaryToClipboard()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>複製 LINE 催款明細</span>
+                        </button>
+                    </div>
+
+                    <div id="transfersListContainer" class="space-y-2.5">
+                        <!-- 由 JS 動態生成轉帳建議卡片 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 各張收據明細誰先墊付設定卡片 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm shadow-slate-200/60 border border-slate-200/70 space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                    <div class="flex items-center gap-2.5 font-extrabold text-slate-900">
+                        <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                            <i data-lucide="credit-card" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h2>各張明細先墊付人設定</h2>
+                            <p class="text-[11px] font-medium text-slate-400">點選每張收據的付款人，上方轉帳建議會即時更新</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="summaryReceiptPayersContainer" class="space-y-3">
+                    <!-- 由 JS 動態生成每張明細的墊付人選擇卡片 -->
+                </div>
+            </div>
+
+            <!-- 各成員消費明細展開 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm shadow-slate-200/60 border border-slate-200/70 space-y-5">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                    <div class="flex items-center gap-2.5 font-extrabold text-slate-900">
+                        <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <i data-lucide="pie-chart" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h2>個人消費佔比圓餅圖</h2>
+                            <p class="text-[11px] font-medium text-slate-400">點選成員可檢視該成員的詳細消費品項</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="memberBreakdownContainer" class="space-y-4">
+                    <!-- 由 JS 動態生成圓餅圖與每人明細 -->
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 底部合作推廣廣告輪播區塊 -->
+        <div class="mt-6 bg-white/90 rounded-3xl p-4 shadow-sm border border-slate-200/70 text-center space-y-2.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                <span class="font-semibold">精選合作推薦</span>
+                <span id="adCarouselCounter" class="font-mono-num">1 / 5</span>
+            </div>
+
+            <div class="relative flex items-center justify-center min-h-[110px] overflow-hidden rounded-2xl bg-slate-50/70 p-2">
+                <!-- 廣告 1 -->
+                <div class="ad-slide w-full flex flex-col items-center justify-center">
+                    <p style='padding:0;margin: 5px 0;color:#ff0000;'><a href='https://shoppingfun.co/3ahS6?uid1=split' target='_blank' style='display:inline-block;float:none;padding:0;margin:5px 0;color:#ff0000;text-decoration: none;'><img style='display:inline;border:0;max-width:100%;width:320px;height:100px;object-fit:contain;' src='https://img.oeya.com/images/202603/1774422907059734880.jpg'/></a></p>
+                    <img src="https://adcenter.conn.tw/track/oeya_url_image.php?key=8eaf06a2595cabeb446be7c2900c2b8c" style="height:1px;width:1px;border:0" />
+                </div>
+
+                <!-- 廣告 2 -->
+                <div class="ad-slide hidden w-full flex flex-col items-center justify-center">
+                    <p style='padding:0;margin: 5px 0;color:#ff0000;'><a href='https://ibanana.biz/3ahSA?uid1=SPLIT' target='_blank' style='display:inline-block;float:none;padding:0;margin:5px 0;color:#ff0000;text-decoration: none;'><img style='display:inline;border:0;max-width:100%;height:auto;max-height:220px;object-fit:contain;' src='https://img.oeya.com/images/202411/1731986789178359962.jpg'/></a></p>
+                    <img src="https://adcenter.conn.tw/track/oeya_url_image.php?key=adc3b1f1aac6aa9ec09f291b02f1c93d" style="height:1px;width:1px;border:0" />
+                </div>
+
+                <!-- 廣告 3 -->
+                <div class="ad-slide hidden w-full flex flex-col items-center justify-center">
+                    <p style='padding:0;margin: 5px 0;color:#ff0000;'><a href='https://shoppingfun.co/3SvVk?uid1=SPLIT' target='_blank' style='display:inline-block;float:none;padding:0;margin:5px 0;color:#ff0000;text-decoration: none;'><img style='display:inline;border:0;max-width:100%;width:300px;height:250px;object-fit:contain;' src='https://img.oeya.com/images/201708/1503386104259404367.png'/></a></p>
+                    <img src="https://adcenter.conn.tw/track/oeya_url_image.php?key=d34ee7877174380f80636f74338f2576" style="height:1px;width:1px;border:0" />
+                </div>
+
+                <!-- 廣告 4 -->
+                <div class="ad-slide hidden w-full flex flex-col items-center justify-center">
+                    <p style='padding:0;margin: 5px 0;color:#ff0000;'><a href='https://ibestfun.net/3ahSd?uid1=split' target='_blank' style='display:inline-block;float:none;padding:0;margin:5px 0;color:#ff0000;text-decoration: none;'><img style='display:inline;border:0;max-width:100%;width:320px;height:100px;object-fit:contain;' src='https://img.oeya.com/images/202001/1578990371862534969.jpg'/></a></p>
+                    <img src="https://adcenter.conn.tw/track/oeya_url_image.php?key=87ba63c22a777be642924ee94cb5f3ba" style="height:1px;width:1px;border:0" />
+                </div>
+
+                <!-- 廣告 5 -->
+                <div class="ad-slide hidden w-full flex flex-col items-center justify-center">
+                    <p style='padding:0;margin: 5px 0;color:#ff0000;'><a href='https://pinkrose.info/3ahSl?uid1=SPLIT' target='_blank' style='display:inline-block;float:none;padding:0;margin:5px 0;color:#ff0000;text-decoration: none;'><img style='display:inline;border:0;max-width:100%;height:auto;max-height:220px;object-fit:contain;' src='https://img.oeya.com/images/202410/1729502650673313401.png'/></a></p>
+                    <img src="https://adcenter.conn.tw/track/oeya_url_image.php?key=dd25a31808714f6d31ec7c1192923710" style="height:1px;width:1px;border:0" />
+                </div>
+
+                <!-- 左右切換按鈕 -->
+                <button type="button" onclick="stepAdSlide(-1)" aria-label="上一則廣告"
+                        class="absolute left-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-slate-600 shadow-sm border border-slate-200/80 flex items-center justify-center transition">
+                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="stepAdSlide(1)" aria-label="下一則廣告"
+                        class="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-slate-600 shadow-sm border border-slate-200/80 flex items-center justify-center transition">
+                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- 圓點指示器 -->
+            <div class="flex items-center justify-center gap-1.5 pt-0.5">
+                <button type="button" onclick="goToAdSlide(0)" class="ad-dot w-4 h-1.5 rounded-full bg-indigo-600 transition-all"></button>
+                <button type="button" onclick="goToAdSlide(1)" class="ad-dot w-1.5 h-1.5 rounded-full bg-slate-300 transition-all"></button>
+                <button type="button" onclick="goToAdSlide(2)" class="ad-dot w-1.5 h-1.5 rounded-full bg-slate-300 transition-all"></button>
+                <button type="button" onclick="goToAdSlide(3)" class="ad-dot w-1.5 h-1.5 rounded-full bg-slate-300 transition-all"></button>
+                <button type="button" onclick="goToAdSlide(4)" class="ad-dot w-1.5 h-1.5 rounded-full bg-slate-300 transition-all"></button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 隱藏的文字區域用於兼容複製功能 -->
+    <textarea id="clipboardHelper" class="sr-only" aria-hidden="true"></textarea>
+
+    <script>
+        // ==========================================
+        // 1. 狀態管理與預設資料 (State & Storage)
+        // ==========================================
+        const STORAGE_KEY = 'receipt_splitter_data_v1';
+
+        const AVATAR_COLORS = [
+            { id: 'indigo', bg: 'bg-indigo-100', text: 'text-indigo-700', border: 'border-indigo-300', dot: 'bg-indigo-500', hex: '#6366f1' },
+            { id: 'emerald', bg: 'bg-emerald-100', text: 'text-emerald-700', border: 'border-emerald-300', dot: 'bg-emerald-500', hex: '#10b981' },
+            { id: 'amber', bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-300', dot: 'bg-amber-500', hex: '#f59e0b' },
+            { id: 'rose', bg: 'bg-rose-100', text: 'text-rose-700', border: 'border-rose-300', dot: 'bg-rose-500', hex: '#f43f5e' },
+            { id: 'sky', bg: 'bg-sky-100', text: 'text-sky-700', border: 'border-sky-300', dot: 'bg-sky-500', hex: '#0ea5e9' },
+            { id: 'purple', bg: 'bg-purple-100', text: 'text-purple-700', border: 'border-purple-300', dot: 'bg-purple-500', hex: '#a855f7' },
+            { id: 'orange', bg: 'bg-orange-100', text: 'text-orange-700', border: 'border-orange-300', dot: 'bg-orange-500', hex: '#f97316' },
+            { id: 'teal', bg: 'bg-teal-100', text: 'text-teal-700', border: 'border-teal-300', dot: 'bg-teal-500', hex: '#14b8a6' }
+        ];
+
+        const DEFAULT_MEMBERS = [
+            { id: 'm1', name: '我 (主揪)', colorId: 'indigo' },
+            { id: 'm2', name: '小美', colorId: 'rose' },
+            { id: 'm3', name: '阿傑', colorId: 'emerald' },
+            { id: 'm4', name: '大雄', colorId: 'amber' }
+        ];
+
+        let state = {
+            billTitle: '聚餐分帳',
+            payerId: 'm1',
+            extraRate: 0,
+            members: [...DEFAULT_MEMBERS],
+            receipts: [],
+            items: []
+        };
+
+        let selectedColorId = 'sky';
+        let uploadedImages = [];
+        let selectedPieMemberId = null;
+
+        const COFFEE_TIERS = [
+            { id: 'americano', name: '美式咖啡', price: 30, emoji: '☕', url: 'https://a.ecpay.tw/eUq2' },
+            { id: 'latte', name: '拿鐵咖啡', price: 75, emoji: '🧋', url: 'https://a.ecpay.tw/eUrC' },
+            { id: 'tea', name: '豪華下午茶', price: 150, emoji: '🍰', url: 'https://a.ecpay.tw/eUsE' }
+        ];
+        let selectedCoffeeId = 'americano';
+
+        function openCoffeeModal() {
+            const modal = document.getElementById('coffeeModal');
+            if (!modal) return;
+            renderCoffeeModal();
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeCoffeeModal() {
+            const modal = document.getElementById('coffeeModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+        }
+
+        function selectCoffeeTier(tierId) {
+            selectedCoffeeId = tierId;
+            renderCoffeeModal();
+            lucide.createIcons();
+        }
+
+        function renderCoffeeModal() {
+            const tier = COFFEE_TIERS.find(t => t.id === selectedCoffeeId) || COFFEE_TIERS[0];
+            const cardsEl = document.getElementById('coffeeTierCards');
+            const qrImg = document.getElementById('coffeeQrImg');
+            const labelEl = document.getElementById('coffeeSelectedLabel');
+            const goLink = document.getElementById('coffeeGoLink');
+
+            if (cardsEl) {
+                cardsEl.innerHTML = COFFEE_TIERS.map(t => {
+                    const active = t.id === tier.id;
+                    return `
+                        <button type="button" onclick="selectCoffeeTier('${t.id}')"
+                                class="p-3 rounded-2xl border-2 text-center transition-all flex flex-col items-center justify-center gap-1 ${
+                                    active
+                                    ? 'bg-amber-50/70 border-amber-400 shadow-xs'
+                                    : 'bg-slate-50/70 border-slate-200/80 hover:border-amber-200'
+                                }">
+                            <span class="text-xl leading-none">${t.emoji}</span>
+                            <span class="text-xs font-extrabold text-slate-800 mt-0.5">${t.name}</span>
+                            <span class="font-mono-num text-xs font-extrabold text-amber-600">$${t.price}</span>
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            if (qrImg) {
+                qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(tier.url)}`;
+            }
+            if (labelEl) {
+                labelEl.textContent = `已選擇：${tier.name} ($${tier.price})`;
+            }
+            if (goLink) {
+                goLink.href = tier.url;
+            }
+        }
+
+        function copyCoffeeLink() {
+            const tier = COFFEE_TIERS.find(t => t.id === selectedCoffeeId) || COFFEE_TIERS[0];
+            const helper = document.getElementById('clipboardHelper');
+            if (!helper) return;
+            helper.value = tier.url;
+            helper.select();
+            helper.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast(`已複製「${tier.name} ($${tier.price})」贊助連結！`, 'success');
+            } catch (err) {
+                showToast('複製失敗，請手動選取複製', 'error');
+            }
+        }
+
+        function selectPieMember(memberId) {
+            selectedPieMemberId = (selectedPieMemberId === memberId) ? null : memberId;
+            renderSummary();
+        }
+
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    state = { ...state, ...parsed };
+                    if (!Array.isArray(state.members) || state.members.length === 0) {
+                        state.members = [...DEFAULT_MEMBERS];
+                    }
+                    if (!state.members.some(m => m.id === state.payerId)) {
+                        state.payerId = state.members[0].id;
+                    }
+                    if (!Array.isArray(state.receipts)) {
+                        state.receipts = [];
+                    }
+                    if (!Array.isArray(state.items)) {
+                        state.items = [];
+                    }
+                    if (state.items.length > 0 && state.receipts.length === 0) {
+                        const defaultRecId = 'rec_legacy_' + Date.now();
+                        state.receipts.push({
+                            id: defaultRecId,
+                            title: state.billTitle || '第 1 張明細',
+                            payerId: state.payerId,
+                            thumbUrl: ''
+                        });
+                        state.items.forEach(it => {
+                            if (!it.receiptId) it.receiptId = defaultRecId;
+                        });
+                    }
+                }
+            } catch (e) {
+                console.warn('讀取本地儲存資料失敗:', e);
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.warn('儲存資料失敗:', e);
+            }
+            updateGlobalIndicators();
+        }
+
+        function getColorObj(colorId) {
+            return AVATAR_COLORS.find(c => c.id === colorId) || AVATAR_COLORS[0];
+        }
+
+        function formatMoney(num) {
+            const val = Math.round((num + Number.EPSILON) * 100) / 100;
+            return '$' + val.toLocaleString('en-US', { minimumFractionDigits: val % 1 === 0 ? 0 : 1, maximumFractionDigits: 2 });
+        }
+
+        // ==========================================
+        // 2. 分頁切換與全域狀態提示 (Navigation & UI)
+        // ==========================================
+        function switchTab(tabName) {
+            const tabs = ['settings', 'items', 'summary'];
+            tabs.forEach(t => {
+                const viewEl = document.getElementById(`view-${t}`);
+                const btnEl = document.getElementById(`tab-${t}`);
+                const numBadge = btnEl.querySelector('span:first-child');
+                if (t === tabName) {
+                    viewEl.classList.remove('hidden');
+                    btnEl.classList.add('bg-white', 'text-slate-900', 'shadow-sm', 'font-bold');
+                    btnEl.classList.remove('text-slate-500', 'font-semibold');
+                    if (numBadge) {
+                        numBadge.classList.remove('bg-slate-300/70', 'text-slate-600');
+                        numBadge.classList.add('bg-indigo-600', 'text-white');
+                    }
+                } else {
+                    viewEl.classList.add('hidden');
+                    btnEl.classList.remove('bg-white', 'text-slate-900', 'shadow-sm', 'font-bold');
+                    btnEl.classList.add('text-slate-500', 'font-semibold');
+                    if (numBadge) {
+                        numBadge.classList.add('bg-slate-300/70', 'text-slate-600');
+                        numBadge.classList.remove('bg-indigo-600', 'text-white');
+                    }
+                }
+            });
+
+            if (tabName === 'settings') renderSettings();
+            if (tabName === 'items') renderItems();
+            if (tabName === 'summary') renderSummary();
+
+            lucide.createIcons();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function updateGlobalIndicators() {
+            const subtotal = state.items.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0);
+            const total = subtotal * (1 + (state.extraRate / 100));
+            document.getElementById('headerTotalAmount').textContent = formatMoney(total);
+
+            const rateBadge = document.getElementById('headerRateBadge');
+            if (rateBadge) {
+                rateBadge.textContent = state.extraRate !== 0 ? `(含 ${state.extraRate > 0 ? '+' : ''}${state.extraRate}%)` : '';
+            }
+            const itemsRateDisplay = document.getElementById('itemsRateDisplay');
+            if (itemsRateDisplay) {
+                itemsRateDisplay.textContent = `${state.extraRate > 0 ? '+' : ''}${state.extraRate}%`;
+            }
+
+            const unassignedCount = state.items.filter(item => !item.assignedTo || item.assignedTo.length === 0).length;
+            const badgeEl = document.getElementById('badgeUnassigned');
+            if (unassignedCount > 0) {
+                badgeEl.textContent = unassignedCount;
+                badgeEl.classList.remove('hidden');
+            } else {
+                badgeEl.classList.add('hidden');
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-emerald-600' : type === 'error' ? 'bg-rose-600' : type === 'warning' ? 'bg-amber-600' : 'bg-slate-800';
+            toast.className = `${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // ==========================================
+        // 3. 第一頁：成員與付款人設定邏輯
+        // ==========================================
+        function renderSettings() {
+            document.getElementById('billTitleInput').value = state.billTitle;
+            document.getElementById('extraRateInput').value = state.extraRate;
+            document.getElementById('memberCount').textContent = state.members.length;
+
+            const payerSelect = document.getElementById('payerSelect');
+            payerSelect.innerHTML = state.members.map(m => 
+                `<option value="${m.id}" ${m.id === state.payerId ? 'selected' : ''}>${m.name}</option>`
+            ).join('');
+
+            const colorPicker = document.getElementById('colorPicker');
+            colorPicker.innerHTML = AVATAR_COLORS.map(c => `
+                <button type="button" onclick="selectNewMemberColor('${c.id}')" 
+                        class="w-6 h-6 rounded-full shrink-0 ${c.dot} transition-transform ${selectedColorId === c.id ? 'ring-2 ring-offset-2 ring-slate-800 scale-110' : 'opacity-70 hover:opacity-100'}">
+                </button>
+            `).join('');
+
+            const listContainer = document.getElementById('memberListContainer');
+            listContainer.innerHTML = state.members.map(m => {
+                const color = getColorObj(m.colorId);
+                const isPayer = m.id === state.payerId;
+                return `
+                    <div class="flex items-center justify-between p-3.5 rounded-2xl border ${isPayer ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs' : 'border-slate-200/80 bg-slate-50/40 hover:bg-white'} transition-all">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-2xl ${color.bg} ${color.text} font-extrabold text-sm flex items-center justify-center shrink-0 border ${color.border} shadow-2xs">
+                                ${m.name.charAt(0)}
+                            </div>
+                            <div class="min-w-0">
+                                <input type="text" value="${m.name}" onchange="renameMember('${m.id}', this.value)"
+                                       class="font-bold text-sm text-slate-900 bg-transparent hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500/30 rounded-lg px-2 py-0.5 -ml-2 w-full outline-none transition">
+                                <div class="flex items-center gap-1.5 mt-0.5">
+                                    ${isPayer 
+                                        ? '<span class="text-[11px] font-extrabold text-indigo-600 flex items-center gap-1"><i data-lucide="credit-card" class="w-3 h-3"></i>預設先墊付人</span>' 
+                                        : `<button type="button" onclick="setAsPayer('${m.id}')" class="text-[11px] font-semibold text-slate-400 hover:text-indigo-600 transition">設為預設墊付人</button>`
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        ${state.members.length > 1 ? `
+                            <button type="button" onclick="removeMember('${m.id}')" title="移除成員" class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function selectNewMemberColor(colorId) {
+            selectedColorId = colorId;
+            renderSettings();
+        }
+
+        function updateBillSettings() {
+            state.billTitle = document.getElementById('billTitleInput').value.trim() || '聚餐分帳';
+            state.payerId = document.getElementById('payerSelect').value;
+            const rate = parseFloat(document.getElementById('extraRateInput').value);
+            state.extraRate = isNaN(rate) ? 0 : rate;
+            saveState();
+        }
+
+        function setExtraRate(rate) {
+            state.extraRate = rate;
+            document.getElementById('extraRateInput').value = rate;
+            saveState();
+            showToast(`已套用 ${rate > 0 ? '+' + rate : rate}% 比例設定`);
+        }
+
+        function setAsPayer(memberId) {
+            state.payerId = memberId;
+            if (state.receipts.length === 1) {
+                state.receipts[0].payerId = memberId;
+            }
+            saveState();
+            renderSettings();
+            const member = state.members.find(m => m.id === memberId);
+            if (member) showToast(`已設定「${member.name}」為預設墊付人`, 'success');
+        }
+
+        function setReceiptPayer(receiptId, memberId) {
+            const receipt = state.receipts.find(r => r.id === receiptId);
+            if (!receipt) return;
+            receipt.payerId = memberId;
+            saveState();
+            if (!document.getElementById('view-items').classList.contains('hidden')) {
+                renderItems();
+            }
+            if (!document.getElementById('view-summary').classList.contains('hidden')) {
+                renderSummary();
+            }
+            const member = state.members.find(m => m.id === memberId);
+            if (member) showToast(`已設定「${receipt.title}」由 ${member.name} 先墊付`, 'success');
+        }
+
+        function updateReceiptTitle(receiptId, newTitle) {
+            const receipt = state.receipts.find(r => r.id === receiptId);
+            if (!receipt) return;
+            receipt.title = newTitle.trim() || '未命名明細';
+            saveState();
+            if (!document.getElementById('view-items').classList.contains('hidden')) {
+                renderItems();
+            }
+            if (!document.getElementById('view-summary').classList.contains('hidden')) {
+                renderSummary();
+            }
+        }
+
+        function toggleSummaryReceiptPayerCollapse(receiptId) {
+            const receipt = state.receipts.find(r => r.id === receiptId);
+            if (!receipt) return;
+            receipt.payerCollapsed = !receipt.payerCollapsed;
+            saveState();
+            if (!document.getElementById('view-summary').classList.contains('hidden')) {
+                renderSummary();
+            }
+        }
+
+        function addMember(e) {
+            e.preventDefault();
+            const input = document.getElementById('newMemberName');
+            const name = input.value.trim();
+            if (!name) return;
+
+            const newId = 'm_' + Date.now();
+            state.members.push({ id: newId, name, colorId: selectedColorId });
+
+            const nextIndex = (AVATAR_COLORS.findIndex(c => c.id === selectedColorId) + 1) % AVATAR_COLORS.length;
+            selectedColorId = AVATAR_COLORS[nextIndex].id;
+
+            input.value = '';
+            saveState();
+            renderSettings();
+            showToast(`已新增成員「${name}」`, 'success');
+        }
+
+        function renameMember(id, newName) {
+            const trimmed = newName.trim();
+            if (!trimmed) {
+                renderSettings();
+                return;
+            }
+            const member = state.members.find(m => m.id === id);
+            if (member) {
+                member.name = trimmed;
+                saveState();
+                renderSettings();
+            }
+        }
+
+        function removeMember(id) {
+            if (state.members.length <= 1) {
+                showToast('至少需要保留一位成員！', 'error');
+                return;
+            }
+            state.members = state.members.filter(m => m.id !== id);
+            if (state.payerId === id) {
+                state.payerId = state.members[0].id;
+            }
+            state.receipts.forEach(r => {
+                if (r.payerId === id) r.payerId = state.payerId;
+            });
+            state.items.forEach(item => {
+                if (item.assignedTo) {
+                    item.assignedTo = item.assignedTo.filter(mId => mId !== id);
+                }
+                if (item.weights && item.weights[id] !== undefined) {
+                    delete item.weights[id];
+                }
+            });
+            saveState();
+            renderSettings();
+            showToast('已移除成員');
+        }
+
+        function resetDefaultMembers() {
+            state.members = [...DEFAULT_MEMBERS];
+            state.payerId = 'm1';
+            state.receipts.forEach(r => r.payerId = 'm1');
+            saveState();
+            renderSettings();
+            showToast('已恢復預設成員名單');
+        }
+
+        // ==========================================
+        // 4. 第二頁：圖片上傳與 Gemini AI 多圖並行辨識
+        // ==========================================
+        const dropZone = document.getElementById('dropZone');
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, e => {
+                e.preventDefault();
+                e.stopPropagation();
+            }, false);
+        });
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40'), false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40'), false);
+        });
+        dropZone.addEventListener('drop', e => {
+            const dt = e.dataTransfer;
+            if (dt.files && dt.files.length > 0) {
+                processMultipleImageFiles(Array.from(dt.files));
+            }
+        }, false);
+
+        function handleImageUpload(event) {
+            const files = event.target.files;
+            if (files && files.length > 0) {
+                processMultipleImageFiles(Array.from(files));
+            }
+            event.target.value = '';
+        }
+
+        function renderThumbnails() {
+            const promptEl = document.getElementById('uploadPrompt');
+            const previewContainer = document.getElementById('imagePreviewContainer');
+            const strip = document.getElementById('thumbnailsStrip');
+
+            if (uploadedImages.length === 0) {
+                promptEl.classList.remove('hidden');
+                previewContainer.classList.add('hidden');
+                strip.innerHTML = '';
+                return;
+            }
+
+            promptEl.classList.add('hidden');
+            previewContainer.classList.remove('hidden');
+
+            strip.innerHTML = uploadedImages.map((img, idx) => `
+                <div class="relative shrink-0 group">
+                    <img src="${img.dataUrl}" alt="收據 ${idx + 1}" class="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl border border-slate-200 shadow-xs bg-white">
+                    <span class="absolute bottom-1 left-1 bg-slate-900/75 text-white text-[10px] font-mono-num font-bold px-1.5 py-0.2 rounded-md">#${idx + 1}</span>
+                    <button type="button" onclick="removeSingleUploadedImage('${img.id}')" title="移除此張圖片"
+                            class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm hover:scale-110 transition">
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function removeSingleUploadedImage(imgId) {
+            uploadedImages = uploadedImages.filter(img => img.id !== imgId);
+            renderThumbnails();
+            if (uploadedImages.length > 0) {
+                document.getElementById('aiStatusText').innerHTML = `<span class="text-slate-800">目前保留 ${uploadedImages.length} 張收據圖片</span>`;
+            }
+        }
+
+        function clearUploadedImages() {
+            uploadedImages = [];
+            renderThumbnails();
+        }
+
+        function compressImage(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        const canvas = document.createElement('canvas');
+                        const MAX_DIM = 1100;
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > MAX_DIM || height > MAX_DIM) {
+                            if (width > height) {
+                                height = Math.round((height * MAX_DIM) / width);
+                                width = MAX_DIM;
+                            } else {
+                                width = Math.round((width * MAX_DIM) / height);
+                                height = MAX_DIM;
+                            }
+                        }
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+                        const base64Data = dataUrl.split(',')[1];
+                        resolve({ dataUrl, base64Data, mimeType: 'image/jpeg' });
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function processMultipleImageFiles(files) {
+            const validFiles = files.filter(f => f.type.startsWith('image/'));
+            if (validFiles.length === 0) {
+                showToast('請上傳有效的圖片檔案！', 'error');
+                return;
+            }
+
+            const loadingOverlay = document.getElementById('aiLoadingOverlay');
+            const loadingTitle = document.getElementById('aiLoadingTitle');
+            const loadingProgress = document.getElementById('aiLoadingProgress');
+
+            loadingOverlay.classList.remove('hidden');
+            loadingTitle.textContent = `正在壓縮並準備 ${validFiles.length} 張圖片...`;
+            loadingProgress.textContent = `0 / ${validFiles.length}`;
+
+            try {
+                const compressedResults = await Promise.all(validFiles.map(file => compressImage(file)));
+                const newlyAdded = compressedResults.map((res, idx) => ({
+                    id: 'img_' + Date.now() + '_' + idx,
+                    dataUrl: res.dataUrl,
+                    base64Data: res.base64Data,
+                    mimeType: res.mimeType
+                }));
+
+                uploadedImages = [...uploadedImages, ...newlyAdded];
+                renderThumbnails();
+
+                await analyzeImagesInParallel(newlyAdded);
+            } catch (err) {
+                console.error(err);
+                showToast('圖片讀取失敗，請重試', 'error');
+                loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            const delays = [800, 1600, 3200];
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        const errText = await response.text();
+                        throw new Error(`HTTP ${response.status}: ${errText}`);
+                    }
+                    return await response.json();
+                } catch (err) {
+                    if (i === maxRetries - 1) throw err;
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+
+        async function analyzeSingleImageWithGemini(imgObj, imgIndex) {
+            const apiKey = "";
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const promptText = `你是一個精準的收據與訂單明細解析助手。請仔細辨識這張圖片（第 ${imgIndex + 1} 張）中的所有消費品項與對應價格。
+規則如下：
+1. 請抽出圖片中所有的具體消費項目名稱（name）與該項目的總金額（price，純數字）。
+2. 如果同一品項有數量（例如：可樂 x2 80元），請直接將名稱寫為「可樂 x2」，金額填寫該列總價 80。
+3. 請忽略「小計 (Subtotal)」、「總計 (Total)」、「找零」、「刷卡金額」、「統一編號」等非單一品項的彙總行。
+4. 若收據上有明確寫出「服務費」或「外送費」，請將其作為獨立品項列出；若無則不需自行添加。
+5. 若圖片中有折扣或折價券（負數金額），可列出並使用負數表示。
+6. 若圖片中可辨識出店家名稱或平台名稱，請填入 storeName；若無則填空字串。`;
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: promptText },
+                        {
+                            inlineData: {
+                                mimeType: imgObj.mimeType,
+                                data: imgObj.base64Data
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    temperature: 0.1,
+                    thinkingConfig: { thinkingBudget: 0 },
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            storeName: { type: "STRING", description: "店家或訂單名稱，若無則空字串" },
+                            items: {
+                                type: "ARRAY",
+                                description: "辨識出的消費項目列表",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        name: { type: "STRING", description: "品項名稱" },
+                                        price: { type: "NUMBER", description: "項目金額" }
+                                    },
+                                    required: ["name", "price"]
+                                }
+                            }
+                        },
+                        required: ["items"]
+                    }
+                }
+            };
+
+            const result = await fetchWithRetry(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const textContent = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!textContent) return { storeName: '', items: [] };
+
+            const parsedData = JSON.parse(textContent);
+            const rawItems = Array.isArray(parsedData.items) ? parsedData.items : [];
+            const validItems = rawItems.filter(it => it && typeof it.name === 'string' && !isNaN(parseFloat(it.price)));
+            return {
+                storeName: (parsedData.storeName || '').trim(),
+                items: validItems
+            };
+        }
+
+        async function analyzeImagesInParallel(targetImages) {
+            const loadingOverlay = document.getElementById('aiLoadingOverlay');
+            const loadingTitle = document.getElementById('aiLoadingTitle');
+            const loadingProgress = document.getElementById('aiLoadingProgress');
+            const statusText = document.getElementById('aiStatusText');
+            const subText = document.getElementById('aiSubText');
+
+            const totalCount = targetImages.length;
+            let completedCount = 0;
+            let failedCount = 0;
+
+            loadingOverlay.classList.remove('hidden');
+            loadingTitle.textContent = `正在同步解析 ${totalCount} 張收據圖片...`;
+            loadingProgress.textContent = `已完成 0 / ${totalCount} 張`;
+
+            try {
+                const tasks = targetImages.map((imgObj, idx) =>
+                    analyzeSingleImageWithGemini(imgObj, idx)
+                        .then(res => {
+                            completedCount++;
+                            loadingProgress.textContent = `已完成 ${completedCount} / ${totalCount} 張`;
+                            return { ok: true, res, imgObj, idx };
+                        })
+                        .catch(err => {
+                            console.error(`第 ${idx + 1} 張圖片解析失敗:`, err);
+                            completedCount++;
+                            failedCount++;
+                            loadingProgress.textContent = `已完成 ${completedCount} / ${totalCount} 張`;
+                            return { ok: false, res: { storeName: '', items: [] }, imgObj, idx };
+                        })
+                );
+
+                const allResults = await Promise.all(tasks);
+
+                let addedCount = 0;
+                const baseReceiptCount = state.receipts.length;
+
+                allResults.forEach((taskResult, idx) => {
+                    const { res, imgObj } = taskResult;
+                    const receiptId = 'rec_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6);
+                    const receiptNumber = baseReceiptCount + idx + 1;
+                    const defaultTitle = res.storeName
+                        ? `${res.storeName} (第${receiptNumber}張)`
+                        : `第 ${receiptNumber} 張明細`;
+
+                    state.receipts.push({
+                        id: receiptId,
+                        title: defaultTitle,
+                        payerId: state.payerId,
+                        thumbUrl: imgObj.dataUrl
+                    });
+
+                    res.items.forEach((it, itemIdx) => {
+                        state.items.push({
+                            id: 'item_' + Date.now() + '_' + idx + '_' + itemIdx + '_' + Math.random().toString(36).slice(2, 6),
+                            receiptId: receiptId,
+                            name: it.name.trim(),
+                            price: parseFloat(it.price) || 0,
+                            assignedTo: []
+                        });
+                        addedCount++;
+                    });
+                });
+
+                saveState();
+                renderItems();
+
+                if (addedCount > 0) {
+                    statusText.innerHTML = `<span class="text-emerald-600 flex items-center gap-1"><i data-lucide="check-circle-2" class="w-4 h-4"></i> 已成功解析 ${totalCount - failedCount}/${totalCount} 張圖片（共 ${addedCount} 筆品項）</span>`;
+                    subText.textContent = failedCount > 0
+                        ? `有 ${failedCount} 張圖片未能解析，其餘已依收據分別歸納於下方列表。`
+                        : '每張收據已各自歸納成一張卡片，請指派各品項成員，再到第 3 頁設定每張由誰先墊付！';
+                    showToast(`辨識完成！已建立 ${totalCount} 張明細並匯入 ${addedCount} 筆品項`, 'success');
+                } else {
+                    statusText.innerHTML = `<span class="text-amber-600">未能辨識出有效品項</span>`;
+                    subText.textContent = '請確認圖片清晰度，或直接於下方手動新增品項。';
+                    showToast('未能從圖片中辨識出明確品項', 'warning');
+                }
+            } catch (err) {
+                console.error('多圖解析發生錯誤:', err);
+                statusText.innerHTML = `<span class="text-rose-600">AI 辨識連線異常</span>`;
+                subText.textContent = '請稍後再試，或手動於下方輸入品項。';
+                showToast('AI 辨識失敗，請檢查網路後重試', 'error');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+                lucide.createIcons();
+            }
+        }
+
+        function loadSampleReceipt() {
+            const rec1Id = 'rec_sample_1_' + Date.now();
+            const rec2Id = 'rec_sample_2_' + Date.now();
+
+            state.receipts = [
+                {
+                    id: rec1Id,
+                    title: '燒肉主餐帳單',
+                    payerId: state.members[0]?.id || 'm1',
+                    thumbUrl: ''
+                },
+                {
+                    id: rec2Id,
+                    title: '手搖飲料加點單',
+                    payerId: state.members[1]?.id || state.members[0]?.id || 'm1',
+                    thumbUrl: ''
+                }
+            ];
+
+            state.items = [
+                { id: 's1', receiptId: rec1Id, name: '極上和牛拼盤', price: 1280, assignedTo: state.members.map(m => m.id) },
+                { id: 's2', receiptId: rec1Id, name: '厚切牛舌', price: 360, assignedTo: [state.members[0]?.id, state.members[1]?.id].filter(Boolean) },
+                { id: 's3', receiptId: rec1Id, name: '松阪豬頸肉', price: 280, assignedTo: [state.members[2]?.id, state.members[3]?.id].filter(Boolean) },
+                { id: 's4', receiptId: rec2Id, name: '黑糖珍珠鮮奶 x2', price: 140, assignedTo: [state.members[1]?.id, state.members[2]?.id].filter(Boolean) },
+                { id: 's5', receiptId: rec2Id, name: '四季春青茶', price: 45, assignedTo: [state.members[0]?.id].filter(Boolean) }
+            ];
+            saveState();
+            renderItems();
+            showToast('已載入兩張範例明細單（燒肉 + 飲料）！', 'success');
+        }
+
+        // ==========================================
+        // 5. 項目列表渲染與認領互動邏輯
+        // ==========================================
+        function getItemShares(item) {
+            const assigned = (item.assignedTo || []).filter(mId => state.members.some(m => m.id === mId));
+            const price = parseFloat(item.price) || 0;
+            const shares = {};
+            if (assigned.length === 0) return shares;
+
+            const hasCustomWeights = item.weights && Object.keys(item.weights).length > 0;
+            if (!hasCustomWeights) {
+                const equalShare = price / assigned.length;
+                const equalPct = Math.round((100 / assigned.length) * 10) / 10;
+                assigned.forEach(mId => {
+                    shares[mId] = { amount: equalShare, weight: 1, pct: equalPct };
+                });
+                return shares;
+            }
+
+            let totalWeight = 0;
+            assigned.forEach(mId => {
+                const w = parseFloat(item.weights[mId]);
+                totalWeight += (!isNaN(w) && w > 0) ? w : 1;
+            });
+
+            assigned.forEach(mId => {
+                const w = parseFloat(item.weights[mId]);
+                const validW = (!isNaN(w) && w > 0) ? w : 1;
+                const ratio = validW / totalWeight;
+                shares[mId] = {
+                    amount: price * ratio,
+                    weight: validW,
+                    pct: Math.round(ratio * 1000) / 10
+                };
+            });
+            return shares;
+        }
+
+        function addNewEmptyReceipt() {
+            const nextNum = state.receipts.length + 1;
+            const newRecId = 'rec_' + Date.now();
+            state.receipts.push({
+                id: newRecId,
+                title: `第 ${nextNum} 張明細`,
+                payerId: state.payerId,
+                thumbUrl: ''
+            });
+            saveState();
+            renderItems();
+            showToast(`已新增「第 ${nextNum} 張明細」`, 'success');
+        }
+
+        function deleteReceiptGroup(receiptId) {
+            state.receipts = state.receipts.filter(r => r.id !== receiptId);
+            state.items = state.items.filter(i => i.receiptId !== receiptId);
+            saveState();
+            renderItems();
+            showToast('已刪除此張明細單');
+        }
+
+        function toggleReceiptCollapse(receiptId) {
+            const receipt = state.receipts.find(r => r.id === receiptId);
+            if (!receipt) return;
+            receipt.collapsed = !receipt.collapsed;
+            saveState();
+            renderItems();
+        }
+
+        function addItemToReceipt(receiptId) {
+            const receipt = state.receipts.find(r => r.id === receiptId);
+            if (!receipt) return;
+            receipt.collapsed = false;
+            const newItem = {
+                id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                receiptId: receiptId,
+                name: '新品項',
+                price: 0,
+                assignedTo: []
+            };
+            state.items.push(newItem);
+            saveState();
+            renderItems();
+            showToast('已新增品項，請點擊編輯名稱與金額', 'success');
+        }
+
+        function renderSingleItemCard(item) {
+            const assigned = item.assignedTo || [];
+            const isUnassigned = assigned.length === 0;
+            const isEveryone = state.members.length > 0 && state.members.every(m => assigned.includes(m.id));
+            const hasCustomWeights = !!(item.weights && Object.keys(item.weights).length > 0);
+            const isRatioOpen = !!item.showRatioEditor || hasCustomWeights;
+            const shares = getItemShares(item);
+
+            return `
+                <div class="rounded-2xl p-3.5 border ${isUnassigned ? 'border-amber-300/90 bg-amber-50/30' : 'border-slate-200/80 bg-slate-50/50 hover:bg-white'} transition-all">
+                    <!-- 上排：品項名稱 + 精簡價格輸入框 + 刪除鈕 -->
+                    <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-200/60">
+                        <div class="flex-1 min-w-0">
+                            <input type="text" value="${item.name.replace(/"/g, '&quot;')}" 
+                                   onchange="updateItemField('${item.id}', 'name', this.value)"
+                                   class="font-bold text-sm text-slate-900 bg-transparent hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500/30 rounded-lg px-2 py-0.5 -ml-2 w-full outline-none transition">
+                            ${isUnassigned 
+                                ? '<span class="text-[11px] font-bold text-amber-600 flex items-center gap-1 mt-0.5"><i data-lucide="alert-circle" class="w-3 h-3"></i> 尚未指派成員</span>' 
+                                : `<span class="text-[11px] font-medium text-slate-500 block mt-0.5">
+                                    ${hasCustomWeights 
+                                        ? `自訂比例分攤（共 ${assigned.length} 人）` 
+                                        : assigned.length === 1 
+                                            ? `個人獨享 · ${formatMoney(item.price)}` 
+                                            : `${assigned.length} 人平分 · 每人 ${formatMoney((parseFloat(item.price) || 0) / assigned.length)}`
+                                    }
+                                   </span>`
+                            }
+                        </div>
+
+                        <div class="flex items-center gap-1 shrink-0">
+                            <div class="relative w-20">
+                                <span class="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">$</span>
+                                <input type="number" value="${item.price}" step="any"
+                                       onchange="updateItemField('${item.id}', 'price', this.value)"
+                                       class="font-mono-num w-full pl-5 pr-1.5 py-1 bg-white border border-slate-200/90 rounded-lg text-xs font-extrabold text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+                            </div>
+                            <button type="button" onclick="deleteItem('${item.id}')" title="刪除此項目" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 下排：認領成員按鈕列 + 自訂比例切換鈕 -->
+                    <div class="pt-2.5 space-y-2">
+                        <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 w-full">
+                            <button type="button" onclick="toggleEveryoneForItem('${item.id}')"
+                                    class="w-full py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center truncate ${
+                                        isEveryone 
+                                        ? 'bg-slate-900 text-white border-slate-900 shadow-2xs' 
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
+                                    }">
+                                全員
+                            </button>
+
+                            ${state.members.map(m => {
+                                const isSelected = assigned.includes(m.id);
+                                const color = getColorObj(m.colorId);
+                                const memberShare = shares[m.id];
+                                return `
+                                    <button type="button" onclick="toggleMemberForItem('${item.id}', '${m.id}')"
+                                            class="w-full py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 active:scale-95 min-w-0 ${
+                                                isSelected 
+                                                ? `${color.bg} ${color.text} ${color.border} shadow-2xs` 
+                                                : 'bg-white text-slate-500 border-slate-200/80 hover:border-slate-300'
+                                            }">
+                                        <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? color.dot : 'bg-slate-300'}"></span>
+                                        <span class="truncate">${m.name}</span>
+                                        ${isSelected && hasCustomWeights && memberShare ? `<span class="font-mono-num text-[10px] opacity-85 shrink-0">(${memberShare.pct}%)</span>` : ''}
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+
+                        ${assigned.length >= 2 ? `
+                            <div class="flex justify-end">
+                                <button type="button" onclick="toggleRatioEditor('${item.id}')"
+                                        class="px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 ${
+                                            isRatioOpen
+                                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                            : 'bg-indigo-50/70 text-indigo-600 border-indigo-200/80 hover:bg-indigo-100'
+                                        }">
+                                    <i data-lucide="sliders-horizontal" class="w-3 h-3"></i>
+                                    <span>調整分攤比例</span>
+                                </button>
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <!-- 展開的自訂比例 / 份數調整面板 -->
+                    ${isRatioOpen && assigned.length >= 2 ? `
+                        <div class="mt-2.5 pt-2.5 border-t border-dashed border-slate-200/90 bg-white rounded-xl p-2.5 space-y-2">
+                            <div class="flex items-center justify-between text-[11px]">
+                                <span class="font-bold text-slate-600 flex items-center gap-1">
+                                    <i data-lucide="pie-chart" class="w-3 h-3 text-indigo-500"></i>
+                                    設定各人份數或百分比（如 2 : 1 或 70 : 30）
+                                </span>
+                                <button type="button" onclick="resetItemWeights('${item.id}')" class="text-indigo-600 hover:underline font-bold">
+                                    恢復均分
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                ${assigned.map(mId => {
+                                    const m = state.members.find(mem => mem.id === mId);
+                                    if (!m) return '';
+                                    const color = getColorObj(m.colorId);
+                                    const shareInfo = shares[mId] || { amount: 0, weight: 1, pct: 0 };
+                                    return `
+                                        <div class="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/80">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="w-2 h-2 rounded-full shrink-0 ${color.dot}"></span>
+                                                <span class="text-xs font-bold text-slate-800 truncate">${m.name}</span>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                <input type="number" min="0.1" step="any" value="${shareInfo.weight}"
+                                                       onchange="updateMemberWeight('${item.id}', '${mId}', this.value)"
+                                                       class="font-mono-num w-14 px-1.5 py-0.5 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:outline-none focus:border-indigo-500">
+                                                <span class="font-mono-num text-[11px] text-slate-500 w-24 text-right">
+                                                    ${shareInfo.pct}% · <strong class="text-slate-800">${formatMoney(shareInfo.amount)}</strong>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        function renderItems() {
+            document.getElementById('itemCount').textContent = `${state.items.length} 筆`;
+            const itemsRateDisplay = document.getElementById('itemsRateDisplay');
+            if (itemsRateDisplay) {
+                itemsRateDisplay.textContent = `${state.extraRate > 0 ? '+' : ''}${state.extraRate}%`;
+            }
+
+            if (state.items.length > 0 && state.receipts.length === 0) {
+                const defaultRecId = 'rec_auto_' + Date.now();
+                state.receipts.push({
+                    id: defaultRecId,
+                    title: state.billTitle || '第 1 張明細',
+                    payerId: state.payerId,
+                    thumbUrl: ''
+                });
+                state.items.forEach(i => { if (!i.receiptId) i.receiptId = defaultRecId; });
+            }
+
+            const container = document.getElementById('itemsListContainer');
+
+            if (state.receipts.length === 0 && state.items.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-3xl p-10 text-center border border-slate-200/70 shadow-sm">
+                        <div class="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                            <i data-lucide="receipt" class="w-7 h-7"></i>
+                        </div>
+                        <p class="text-sm font-bold text-slate-700">目前還沒有任何消費明細</p>
+                        <p class="text-xs text-slate-400 mt-1">請在上方同時上傳多張收據照片，或點擊「新增明細單 / 載入範例明細」</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            container.innerHTML = state.receipts.map((receipt, rIdx) => {
+                const recItems = state.items.filter(i => i.receiptId === receipt.id);
+                const recSubtotal = recItems.reduce((sum, i) => sum + (parseFloat(i.price) || 0), 0);
+                const recTotalWithExtra = recSubtotal * (1 + (state.extraRate / 100));
+                const isCollapsed = !!receipt.collapsed;
+
+                return `
+                    <div class="bg-white rounded-3xl shadow-sm shadow-slate-200/60 border border-slate-200/90 overflow-hidden">
+                        <!-- 整張收據明細精簡標頭（點擊可展開/收合） -->
+                        <div onclick="toggleReceiptCollapse('${receipt.id}')" class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-slate-800/95 transition-colors">
+                            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                                ${receipt.thumbUrl 
+                                    ? `<img src="${receipt.thumbUrl}" alt="收據縮圖" class="w-9 h-9 rounded-xl object-cover border border-white/20 shrink-0">`
+                                    : `<div class="w-9 h-9 rounded-xl bg-white/10 text-indigo-300 flex items-center justify-center shrink-0 font-mono-num font-extrabold text-xs">#${rIdx + 1}</div>`
+                                }
+                                <div class="min-w-0 flex-1">
+                                    <input type="text" value="${(receipt.title || `第 ${rIdx + 1} 張明細`).replace(/"/g, '&quot;')}"
+                                           onclick="event.stopPropagation()"
+                                           onchange="updateReceiptTitle('${receipt.id}', this.value)"
+                                           class="w-full font-extrabold text-sm text-white bg-transparent hover:bg-white/10 focus:bg-white/15 rounded-lg px-2 py-0.5 -ml-2 outline-none transition">
+                                    <span class="text-[11px] text-slate-400 block">共 ${recItems.length} 筆品項 · ${isCollapsed ? '點擊展開明細' : '點擊收合明細'}</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <div class="text-right mr-1">
+                                    <span class="text-[10px] text-slate-400 block">本單小計</span>
+                                    <span class="font-mono-num font-extrabold text-sm text-emerald-400">${formatMoney(recTotalWithExtra)}</span>
+                                </div>
+                                <button type="button" onclick="event.stopPropagation(); toggleReceiptCollapse('${receipt.id}')" title="${isCollapsed ? '展開明細' : '收合明細'}" class="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition">
+                                    <i data-lucide="${isCollapsed ? 'chevron-down' : 'chevron-up'}" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" onclick="event.stopPropagation(); deleteReceiptGroup('${receipt.id}')" title="刪除此張明細單" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-white/10 rounded-xl transition">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 該張收據底下的所有消費項目 -->
+                        <div class="${isCollapsed ? 'hidden' : 'p-3.5 space-y-2.5 bg-white'}">
+                            ${recItems.length > 0 
+                                ? recItems.map(item => renderSingleItemCard(item)).join('')
+                                : `<div class="py-4 text-center text-xs text-slate-400">此明細單尚無品項，請點擊下方按鈕新增</div>`
+                            }
+                            <button type="button" onclick="addItemToReceipt('${receipt.id}')"
+                                    class="w-full py-2.5 px-3 rounded-2xl border border-dashed border-indigo-300/90 bg-indigo-50/40 hover:bg-indigo-50 hover:border-indigo-400 text-indigo-600 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                <span>在此明細新增品項</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function toggleMemberForItem(itemId, memberId) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            if (!item.assignedTo) item.assignedTo = [];
+
+            const idx = item.assignedTo.indexOf(memberId);
+            if (idx > -1) {
+                item.assignedTo.splice(idx, 1);
+                if (item.weights && item.weights[memberId] !== undefined) {
+                    delete item.weights[memberId];
+                }
+            } else {
+                item.assignedTo.push(memberId);
+                if (item.weights) {
+                    item.weights[memberId] = 1;
+                }
+            }
+            if (item.assignedTo.length < 2) {
+                delete item.weights;
+                item.showRatioEditor = false;
+            }
+            saveState();
+            renderItems();
+        }
+
+        function toggleEveryoneForItem(itemId) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            const allIds = state.members.map(m => m.id);
+            const isCurrentlyEveryone = allIds.every(id => (item.assignedTo || []).includes(id));
+
+            item.assignedTo = isCurrentlyEveryone ? [] : [...allIds];
+            delete item.weights;
+            item.showRatioEditor = false;
+            saveState();
+            renderItems();
+        }
+
+        function toggleRatioEditor(itemId) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            item.showRatioEditor = !item.showRatioEditor;
+            if (item.showRatioEditor && !item.weights) {
+                item.weights = {};
+                (item.assignedTo || []).forEach(mId => {
+                    item.weights[mId] = 1;
+                });
+            }
+            saveState();
+            renderItems();
+        }
+
+        function updateMemberWeight(itemId, memberId, val) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            const num = parseFloat(val);
+            if (!item.weights) {
+                item.weights = {};
+                (item.assignedTo || []).forEach(id => { item.weights[id] = 1; });
+            }
+            item.weights[memberId] = (!isNaN(num) && num > 0) ? num : 1;
+            saveState();
+            renderItems();
+        }
+
+        function resetItemWeights(itemId) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            delete item.weights;
+            item.showRatioEditor = false;
+            saveState();
+            renderItems();
+            showToast('已恢復為均分模式');
+        }
+
+        function updateItemField(itemId, field, value) {
+            const item = state.items.find(i => i.id === itemId);
+            if (!item) return;
+            if (field === 'name') {
+                item.name = value.trim() || '未命名品項';
+            } else if (field === 'price') {
+                const num = parseFloat(value);
+                item.price = isNaN(num) ? 0 : num;
+            }
+            saveState();
+            renderItems();
+        }
+
+        function deleteItem(itemId) {
+            state.items = state.items.filter(i => i.id !== itemId);
+            saveState();
+            renderItems();
+            showToast('已刪除該項目');
+        }
+
+        function assignAllItemsToEveryone() {
+            if (state.items.length === 0) return;
+            const allIds = state.members.map(m => m.id);
+            state.items.forEach(item => {
+                item.assignedTo = [...allIds];
+                delete item.weights;
+                item.showRatioEditor = false;
+            });
+            saveState();
+            renderItems();
+            showToast('已將所有項目設為全員平分', 'success');
+        }
+
+        function clearAllItems() {
+            if (state.items.length === 0 && state.receipts.length === 0) return;
+            state.items = [];
+            state.receipts = [];
+            clearUploadedImages();
+            saveState();
+            renderItems();
+            showToast('已清空所有明細與項目');
+        }
+
+        // ==========================================
+        // 6. 第三頁：結算計算與轉帳建議邏輯
+        // ==========================================
+        function calculateSettlement() {
+            const rateMultiplier = 1 + (state.extraRate / 100);
+            let grandSubtotal = 0;
+            let unassignedSubtotal = 0;
+            let unassignedCount = 0;
+
+            const memberStatsMap = {};
+            state.members.forEach(m => {
+                memberStatsMap[m.id] = {
+                    member: m,
+                    subtotal: 0,
+                    extraAmount: 0,
+                    finalTotal: 0,
+                    paidTotal: 0,
+                    items: []
+                };
+            });
+
+            state.items.forEach(item => {
+                const price = parseFloat(item.price) || 0;
+                grandSubtotal += price;
+
+                const validAssignees = (item.assignedTo || []).filter(id => memberStatsMap[id]);
+                const receiptObj = state.receipts.find(r => r.id === item.receiptId);
+                const receiptTitle = receiptObj ? receiptObj.title : '';
+
+                if (validAssignees.length === 0) {
+                    unassignedSubtotal += price;
+                    unassignedCount++;
+                } else {
+                    const shares = getItemShares(item);
+                    const hasCustomWeights = !!(item.weights && Object.keys(item.weights).length > 0);
+
+                    validAssignees.forEach(mId => {
+                        const shareData = shares[mId] || { amount: price / validAssignees.length, pct: 0 };
+                        memberStatsMap[mId].subtotal += shareData.amount;
+
+                        let splitLabel = '';
+                        if (validAssignees.length > 1) {
+                            splitLabel = hasCustomWeights
+                                ? `佔 ${shareData.pct}%`
+                                : `1/${validAssignees.length} 平分`;
+                        }
+
+                        memberStatsMap[mId].items.push({
+                            name: item.name,
+                            receiptTitle,
+                            shareAmount: shareData.amount,
+                            splitLabel
+                        });
+                    });
+                }
+            });
+
+            // 計算每張收據的總金額並累計至該張收據的墊付人
+            const receiptSummaries = state.receipts.map(receipt => {
+                const recItems = state.items.filter(i => i.receiptId === receipt.id);
+                const recSubtotal = recItems.reduce((sum, i) => sum + (parseFloat(i.price) || 0), 0);
+                const recTotal = recSubtotal * rateMultiplier;
+                const validPayerId = memberStatsMap[receipt.payerId] ? receipt.payerId : state.members[0]?.id;
+                if (validPayerId && memberStatsMap[validPayerId]) {
+                    memberStatsMap[validPayerId].paidTotal += recTotal;
+                }
+                return {
+                    id: receipt.id,
+                    title: receipt.title,
+                    total: recTotal,
+                    payer: state.members.find(m => m.id === validPayerId)
+                };
+            });
+
+            Object.values(memberStatsMap).forEach(stat => {
+                stat.finalTotal = stat.subtotal * rateMultiplier;
+                stat.extraAmount = stat.finalTotal - stat.subtotal;
+            });
+
+            const grandTotal = grandSubtotal * rateMultiplier;
+            const grandExtraAmount = grandTotal - grandSubtotal;
+            const unassignedTotalWithExtra = unassignedSubtotal * rateMultiplier;
+
+            // 多方墊付淨額抵銷計算（貪婪演算法產生最精簡轉帳路徑）
+            const debtors = [];
+            const creditors = [];
+
+            Object.values(memberStatsMap).forEach(stat => {
+                const netBalance = stat.paidTotal - stat.finalTotal;
+                if (netBalance < -0.5) {
+                    debtors.push({ member: stat.member, amount: Math.abs(netBalance) });
+                } else if (netBalance > 0.5) {
+                    creditors.push({ member: stat.member, amount: netBalance });
+                }
+            });
+
+            debtors.sort((a, b) => b.amount - a.amount);
+            creditors.sort((a, b) => b.amount - a.amount);
+
+            const transfers = [];
+            let dIdx = 0;
+            let cIdx = 0;
+
+            while (dIdx < debtors.length && cIdx < creditors.length) {
+                const debtor = debtors[dIdx];
+                const creditor = creditors[cIdx];
+                const settleAmount = Math.min(debtor.amount, creditor.amount);
+
+                if (settleAmount > 0.5) {
+                    transfers.push({
+                        from: debtor.member,
+                        to: creditor.member,
+                        amount: settleAmount
+                    });
+                }
+
+                debtor.amount -= settleAmount;
+                creditor.amount -= settleAmount;
+
+                if (debtor.amount <= 0.5) dIdx++;
+                if (creditor.amount <= 0.5) cIdx++;
+            }
+
+            return {
+                grandSubtotal,
+                grandExtraAmount,
+                grandTotal,
+                unassignedCount,
+                unassignedTotalWithExtra,
+                memberStats: Object.values(memberStatsMap),
+                receiptSummaries,
+                transfers
+            };
+        }
+
+        function renderSummary() {
+            const data = calculateSettlement();
+
+            document.getElementById('summaryBillTitle').textContent = state.billTitle || '聚餐分帳明細';
+            document.getElementById('summaryPayerName').textContent = `${state.receipts.length} 張明細`;
+            document.getElementById('summarySubtotal').textContent = formatMoney(data.grandSubtotal);
+            document.getElementById('summaryExtraLabel').textContent = `加成/折扣 (${state.extraRate > 0 ? '+' : ''}${state.extraRate}%)`;
+            document.getElementById('summaryExtraAmount').textContent = formatMoney(data.grandExtraAmount);
+            document.getElementById('summaryGrandTotal').textContent = formatMoney(data.grandTotal);
+
+            const warningBox = document.getElementById('unassignedWarningBox');
+            if (data.unassignedCount > 0) {
+                document.getElementById('unassignedWarningCount').textContent = data.unassignedCount;
+                document.getElementById('unassignedWarningAmount').textContent = formatMoney(data.unassignedTotalWithExtra);
+                warningBox.classList.remove('hidden');
+            } else {
+                warningBox.classList.add('hidden');
+            }
+
+            const transfersContainer = document.getElementById('transfersListContainer');
+            if (data.transfers.length === 0) {
+                if (data.unassignedCount > 0) {
+                    transfersContainer.innerHTML = `
+                        <div class="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-5 text-center space-y-3">
+                            <p class="text-xs font-bold text-amber-900">
+                                因為這 ${data.unassignedCount} 筆品項（${formatMoney(data.unassignedTotalWithExtra)}）尚未指派給成員，所以目前無法計算誰該轉錢給墊付人。
+                            </p>
+                            <div class="flex flex-wrap items-center justify-center gap-2">
+                                <button type="button" onclick="assignUnassignedToEveryoneAndRefresh()"
+                                        class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm transition inline-flex items-center gap-1.5">
+                                    <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                                    <span>一鍵將未指派項目設為全員平分</span>
+                                </button>
+                                <button type="button" onclick="switchTab('items')"
+                                        class="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl transition">
+                                    回第 2 頁逐筆指派
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    transfersContainer.innerHTML = `
+                        <div class="bg-slate-50 rounded-2xl p-6 text-center text-xs font-medium text-slate-500">
+                            目前沒有需要互相轉帳的款項（所有費用皆由本人消費或已互相抵銷）
+                        </div>
+                    `;
+                }
+            } else {
+                transfersContainer.innerHTML = data.transfers.map(tr => {
+                    const debtorColor = getColorObj(tr.from.colorId);
+                    const creditorColor = getColorObj(tr.to.colorId);
+                    const roundedAmount = Math.round(tr.amount);
+                    return `
+                        <div class="flex items-center justify-between gap-2.5 px-3.5 py-3 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
+                            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span class="w-6 h-6 rounded-full ${debtorColor.bg} ${debtorColor.text} font-extrabold text-[11px] flex items-center justify-center border ${debtorColor.border} shrink-0">${tr.from.name.charAt(0)}</span>
+                                <span class="font-extrabold text-xs sm:text-sm text-slate-900 whitespace-nowrap">${tr.from.name}</span>
+                                <span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold shrink-0">
+                                    轉給 <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                                </span>
+                                <span class="w-6 h-6 rounded-full ${creditorColor.bg} ${creditorColor.text} font-extrabold text-[11px] flex items-center justify-center border ${creditorColor.border} shrink-0">${tr.to.name.charAt(0)}</span>
+                                <span class="font-extrabold text-xs sm:text-sm text-slate-900 whitespace-nowrap">${tr.to.name}</span>
+                            </div>
+                            <div class="text-right shrink-0 pl-2 border-l border-slate-100">
+                                <span class="block text-[10px] font-semibold text-slate-400 leading-none mb-1">總金額</span>
+                                <span class="font-mono-num text-base sm:text-lg font-extrabold text-emerald-600 leading-none">$${roundedAmount.toLocaleString()}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 渲染第三頁的「各張明細誰先墊付？」選擇卡片
+            const receiptPayersContainer = document.getElementById('summaryReceiptPayersContainer');
+            if (state.receipts.length === 0) {
+                receiptPayersContainer.innerHTML = `
+                    <div class="bg-slate-50 rounded-2xl p-4 text-center text-xs text-slate-400">
+                        目前尚無任何收據明細單
+                    </div>
+                `;
+            } else {
+                receiptPayersContainer.innerHTML = state.receipts.map((receipt, rIdx) => {
+                    const recItems = state.items.filter(i => i.receiptId === receipt.id);
+                    const recSubtotal = recItems.reduce((sum, i) => sum + (parseFloat(i.price) || 0), 0);
+                    const recTotalWithExtra = recSubtotal * (1 + (state.extraRate / 100));
+                    const payerId = state.members.some(m => m.id === receipt.payerId) ? receipt.payerId : state.members[0]?.id;
+                    const currentPayer = state.members.find(m => m.id === payerId);
+                    const isPayerCollapsed = !!receipt.payerCollapsed;
+
+                    return `
+                        <div class="rounded-2xl bg-gradient-to-br from-white via-slate-50/70 to-indigo-50/50 border border-slate-200/90 p-4 space-y-3 shadow-sm hover:border-indigo-300/80 transition-all">
+                            <div class="flex items-start justify-between gap-2.5">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    ${receipt.thumbUrl 
+                                        ? `<img src="${receipt.thumbUrl}" alt="收據縮圖" class="w-11 h-11 rounded-xl object-cover border border-slate-200 shadow-sm shrink-0 bg-white">`
+                                        : `<div class="w-11 h-11 rounded-xl bg-indigo-100/80 text-indigo-600 border border-indigo-200/60 flex items-center justify-center shrink-0 font-mono-num font-extrabold text-xs">#${rIdx + 1}</div>`
+                                    }
+                                    <div class="min-w-0 flex-1">
+                                        <input type="text" value="${(receipt.title || `第 ${rIdx + 1} 張明細`).replace(/"/g, '&quot;')}"
+                                               onchange="updateReceiptTitle('${receipt.id}', this.value)"
+                                               class="w-full font-extrabold text-sm text-slate-900 bg-transparent hover:bg-white focus:bg-white focus:ring-2 focus:ring-indigo-500/30 rounded-lg px-2 py-0.5 -ml-2 outline-none transition">
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 mt-0.5">
+                                            <span>共 ${recItems.length} 筆品項</span>
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="bg-emerald-50/90 border border-emerald-200/80 px-2.5 py-1.5 rounded-xl text-right shrink-0">
+                                    <span class="text-[10px] font-bold text-emerald-700/80 block leading-none mb-1">本單總計</span>
+                                    <span class="font-mono-num font-extrabold text-sm text-emerald-600 leading-none">${formatMoney(recTotalWithExtra)}</span>
+                                </div>
+                            </div>
+
+                            <div class="pt-3 border-t border-slate-200/70 space-y-2">
+                                <button type="button" onclick="toggleSummaryReceiptPayerCollapse('${receipt.id}')"
+                                        class="w-full flex items-center justify-between gap-2 text-left py-0.5 group">
+                                    <span class="text-xs font-bold text-slate-600 group-hover:text-indigo-700 flex items-center gap-1.5 transition">
+                                        <i data-lucide="credit-card" class="w-3.5 h-3.5 text-indigo-500"></i>
+                                        <span>這張明細誰先墊付？</span>
+                                    </span>
+                                    <span class="flex items-center gap-1.5 shrink-0">
+                                        ${currentPayer ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">${currentPayer.name}</span>` : ''}
+                                        <span class="p-1 rounded-lg bg-slate-100 text-slate-500 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition">
+                                            <i data-lucide="${isPayerCollapsed ? 'chevron-down' : 'chevron-up'}" class="w-3.5 h-3.5"></i>
+                                        </span>
+                                    </span>
+                                </button>
+                                <div class="${isPayerCollapsed ? 'hidden' : 'grid grid-cols-2 sm:grid-cols-3 gap-2 pt-0.5'}">
+                                    ${state.members.map(m => {
+                                        const isPayer = m.id === payerId;
+                                        const color = getColorObj(m.colorId);
+                                        return `
+                                            <button type="button" onclick="setReceiptPayer('${receipt.id}', '${m.id}')"
+                                                    class="w-full px-3 py-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-between gap-1.5 active:scale-95 ${
+                                                        isPayer
+                                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/25'
+                                                        : 'bg-white text-slate-600 border-slate-200/90 hover:border-indigo-300 hover:text-indigo-700'
+                                                    }">
+                                                <span class="flex items-center gap-1.5 min-w-0">
+                                                    <span class="w-2 h-2 rounded-full shrink-0 ${isPayer ? 'bg-amber-300' : color.dot}"></span>
+                                                    <span class="truncate">${m.name}</span>
+                                                </span>
+                                                ${isPayer ? '<span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-md font-extrabold shrink-0">先墊</span>' : ''}
+                                            </button>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const breakdownContainer = document.getElementById('memberBreakdownContainer');
+            const totalAssignedAmount = data.memberStats.reduce((sum, s) => sum + Math.max(0, s.finalTotal), 0);
+
+            // 計算圓餅圖 (SVG Donut Chart) 扇形角度與圖例
+            const radius = 64;
+            const circumference = 2 * Math.PI * radius;
+            let cumulativePercent = 0;
+
+            const pieSlices = data.memberStats.map(stat => {
+                const color = getColorObj(stat.member.colorId);
+                const val = Math.max(0, stat.finalTotal);
+                const pct = totalAssignedAmount > 0 ? (val / totalAssignedAmount) * 100 : 0;
+                const strokeDasharray = `${(pct / 100) * circumference} ${circumference}`;
+                const strokeDashoffset = -((cumulativePercent / 100) * circumference);
+                cumulativePercent += pct;
+                return {
+                    stat,
+                    color,
+                    pct,
+                    strokeDasharray,
+                    strokeDashoffset
+                };
+            });
+
+            if (selectedPieMemberId && !data.memberStats.some(s => s.member.id === selectedPieMemberId)) {
+                selectedPieMemberId = null;
+            }
+            const activeSlice = pieSlices.find(s => s.stat.member.id === selectedPieMemberId);
+
+            breakdownContainer.innerHTML = `
+                <div class="flex flex-col sm:flex-row items-center gap-6 bg-slate-50/70 rounded-2xl p-4 border border-slate-200/70">
+                    <!-- SVG 環形圓餅圖 -->
+                    <div class="relative w-44 h-44 shrink-0 flex items-center justify-center">
+                        <svg viewBox="0 0 160 160" class="w-full h-full -rotate-90 overflow-visible">
+                            <circle cx="80" cy="80" r="${radius}" fill="transparent" stroke="#e2e8f0" stroke-width="22"></circle>
+                            ${totalAssignedAmount > 0 ? pieSlices.map(s => {
+                                if (s.pct <= 0) return '';
+                                const isSelected = selectedPieMemberId === s.stat.member.id;
+                                return `
+                                    <circle cx="80" cy="80" r="${radius}" fill="transparent"
+                                            stroke="${s.color.hex}"
+                                            stroke-width="${isSelected ? '27' : '22'}"
+                                            stroke-dasharray="${s.strokeDasharray}"
+                                            stroke-dashoffset="${s.strokeDashoffset}"
+                                            onclick="selectPieMember('${s.stat.member.id}')"
+                                            class="cursor-pointer transition-all duration-300 hover:opacity-90"></circle>
+                                `;
+                            }).join('') : ''}
+                        </svg>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
+                            ${activeSlice ? `
+                                <span class="text-[11px] font-bold text-slate-500 truncate max-w-[92px]">${activeSlice.stat.member.name}</span>
+                                <span class="font-mono-num font-extrabold text-sm text-slate-900 leading-tight mt-0.5">${formatMoney(activeSlice.stat.finalTotal)}</span>
+                                <span class="font-mono-num text-[10px] font-bold text-indigo-600 mt-0.5">${activeSlice.pct.toFixed(1)}%</span>
+                            ` : `
+                                <span class="text-[10px] font-bold text-slate-400">已指派消費</span>
+                                <span class="font-mono-num font-extrabold text-sm text-slate-900 leading-tight mt-0.5">${formatMoney(totalAssignedAmount)}</span>
+                                <span class="text-[10px] text-slate-400 mt-0.5">${totalAssignedAmount > 0 ? '點擊色塊看明細' : '尚未指派項目'}</span>
+                            `}
+                        </div>
+                    </div>
+
+                    <!-- 右側成員佔比互動圖例列表 -->
+                    <div class="flex-1 w-full space-y-2">
+                        ${pieSlices.map(s => {
+                            const isSelected = selectedPieMemberId === s.stat.member.id;
+                            const hasPaid = s.stat.paidTotal > 0;
+                            return `
+                                <button type="button" onclick="selectPieMember('${s.stat.member.id}')"
+                                        class="w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                                            isSelected
+                                            ? 'bg-white border-indigo-400 ring-2 ring-indigo-500/15 shadow-xs'
+                                            : 'bg-white/80 hover:bg-white border-slate-200/80'
+                                        }">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${s.color.hex}"></span>
+                                        <div class="min-w-0">
+                                            <div class="flex items-center flex-wrap gap-1.5">
+                                                <span class="font-extrabold text-xs text-slate-900 truncate">${s.stat.member.name}</span>
+                                                ${hasPaid ? `<span class="text-[10px] px-1.5 py-0.2 bg-amber-100 text-amber-800 font-bold rounded-full">先墊 ${formatMoney(s.stat.paidTotal)}</span>` : ''}
+                                            </div>
+                                            <span class="font-mono-num text-[11px] text-slate-400 block">${s.pct.toFixed(1)}% · ${s.stat.items.length} 筆品項</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <span class="font-mono-num font-extrabold text-sm text-slate-900">${formatMoney(s.stat.finalTotal)}</span>
+                                        <i data-lucide="${isSelected ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5 text-slate-400"></i>
+                                    </div>
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+
+                <!-- 點選成員後展開的消費細項明細 -->
+                ${activeSlice ? `
+                    <div class="border border-indigo-200/90 rounded-2xl overflow-hidden bg-white shadow-sm animate-view">
+                        <div class="bg-indigo-50/70 px-4 py-2.5 flex items-center justify-between border-b border-indigo-100">
+                            <span class="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${activeSlice.color.hex}"></span>
+                                ${activeSlice.stat.member.name} 的消費細項（${activeSlice.stat.items.length} 筆）
+                            </span>
+                            <button type="button" onclick="selectPieMember(null)" class="text-[11px] font-bold text-indigo-600 hover:underline">收合</button>
+                        </div>
+                        ${activeSlice.stat.items.length > 0 ? `
+                            <div class="px-4 py-2 divide-y divide-slate-100 text-xs">
+                                ${activeSlice.stat.items.map(it => `
+                                    <div class="py-2 flex items-center justify-between text-slate-600">
+                                        <span class="truncate pr-2 font-medium">
+                                            ${it.name}
+                                            ${it.receiptTitle && data.receiptSummaries.length > 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 ml-1">${it.receiptTitle}</span>` : ''}
+                                            ${it.splitLabel ? `<span class="text-slate-400 font-normal ml-1">(${it.splitLabel})</span>` : ''}
+                                        </span>
+                                        <span class="font-mono-num font-bold text-slate-800 shrink-0">${formatMoney(it.shareAmount)}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        ` : `
+                            <div class="px-4 py-3 text-xs text-slate-400 italic">此成員目前無認領任何項目</div>
+                        `}
+                    </div>
+                ` : ''}
+            `;
+
+            lucide.createIcons();
+        }
+
+        function assignUnassignedToEveryoneAndRefresh() {
+            const allIds = state.members.map(m => m.id);
+            if (allIds.length === 0) return;
+            state.items.forEach(item => {
+                if (!item.assignedTo || item.assignedTo.length === 0) {
+                    item.assignedTo = [...allIds];
+                    delete item.weights;
+                    item.showRatioEditor = false;
+                }
+            });
+            saveState();
+            renderSummary();
+            showToast('已將未指派項目設為全員平分，轉帳建議已更新！', 'success');
+        }
+
+        function copySummaryToClipboard() {
+            const data = calculateSettlement();
+
+            let lines = [];
+            lines.push(`💸 【${state.billTitle || '聚餐分帳'}】轉帳明細`);
+
+            if (data.transfers.length === 0) {
+                lines.push(`目前沒有需要互相轉帳的款項`);
+            } else {
+                data.transfers.forEach(tr => {
+                    lines.push(`▸ ${tr.from.name} ➔ 給 ${tr.to.name} $${Math.round(tr.amount).toLocaleString()}`);
+                });
+            }
+
+            const textToCopy = lines.join('\n');
+            const helper = document.getElementById('clipboardHelper');
+            helper.value = textToCopy;
+            helper.select();
+            helper.setSelectionRange(0, 99999);
+
+            try {
+                document.execCommand('copy');
+                showToast('已複製結算明細！可直接貼到 LINE 群組', 'success');
+            } catch (err) {
+                showToast('複製失敗，請手動選取複製', 'error');
+            }
+        }
+
+        // ==========================================
+        // 7. 啟動初始化
+        // ==========================================
+        let currentAdIndex = 0;
+        let adCarouselTimer = null;
+
+        function goToAdSlide(index) {
+            const slides = document.querySelectorAll('.ad-slide');
+            const dots = document.querySelectorAll('.ad-dot');
+            const counter = document.getElementById('adCarouselCounter');
+            if (!slides.length) return;
+
+            currentAdIndex = (index + slides.length) % slides.length;
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('hidden', i !== currentAdIndex);
+            });
+            dots.forEach((dot, i) => {
+                if (i === currentAdIndex) {
+                    dot.classList.remove('w-1.5', 'bg-slate-300');
+                    dot.classList.add('w-4', 'bg-indigo-600');
+                } else {
+                    dot.classList.remove('w-4', 'bg-indigo-600');
+                    dot.classList.add('w-1.5', 'bg-slate-300');
+                }
+            });
+            if (counter) {
+                counter.textContent = `${currentAdIndex + 1} / ${slides.length}`;
+            }
+            resetAdCarouselTimer();
+        }
+
+        function stepAdSlide(delta) {
+            goToAdSlide(currentAdIndex + delta);
+        }
+
+        function resetAdCarouselTimer() {
+            if (adCarouselTimer) clearInterval(adCarouselTimer);
+            adCarouselTimer = setInterval(() => {
+                goToAdSlide(currentAdIndex + 1);
+            }, 4000);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                loadState();
+                renderSettings();
+                updateGlobalIndicators();
+                resetAdCarouselTimer();
+                if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                    window.lucide.createIcons();
+                }
+            } catch (err) {
+                console.error('初始化失敗:', err);
+            }
+        });
+    </script>
+</body>
+</html>
