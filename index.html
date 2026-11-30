@@ -1234,18 +1234,23 @@
                 '結帳金額', '消費金額', '消費總計', '商品總計', '商品金額', '應付金額',
                 '實付金額', '應付', '實付', '找零', '刷卡', '發票', '統編',
                 '統一編號', '載具', '折扣碼', '運費折抵', '訂單編號', '日期', '時間',
-                'subtotal', 'total', 'grand total', 'amount due', 'tax', 'change', 'visa', 'mastercard'
+                'subtotal', 'total', 'grandtotal', 'amountdue', 'tax', 'change', 'visa', 'mastercard'
             ];
+
+            // 去除所有空白字元並轉小寫，避免中文 OCR 辨識成「總 金 額」而漏抓
+            const isSummaryOrMeta = (str) => {
+                const compact = (str || '').replace(/\s+/g, '').toLowerCase();
+                return ignoreKeywords.some(kw => compact.includes(kw));
+            };
 
             const items = [];
             let pendingName = '';
 
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
-                const lower = line.toLowerCase();
 
-                // 略過明顯的非品項彙總行
-                if (ignoreKeywords.some(kw => lower.includes(kw))) {
+                // 略過明顯的非品項彙總行（無視字元間空白）
+                if (isSummaryOrMeta(line)) {
                     pendingName = '';
                     continue;
                 }
@@ -1272,7 +1277,7 @@
                     if (namePart && namePart.length >= 1) {
                         // 清理常見數量雜訊並保留品名
                         namePart = namePart.replace(/^[\d.\-*•]+\s*/, '').trim();
-                        if (namePart && !ignoreKeywords.some(kw => namePart.toLowerCase().includes(kw))) {
+                        if (namePart && !isSummaryOrMeta(namePart)) {
                             items.push({ name: namePart, price: priceVal });
                         }
                     }
