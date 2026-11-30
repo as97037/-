@@ -1230,9 +1230,11 @@
                 .filter(Boolean);
 
             const ignoreKeywords = [
-                '小計', '總計', '合計', '應付', '實付', '找零', '刷卡', '發票', '統編',
+                '小計', '總計', '合計', '總金額', '總額', '總價', '訂單金額', '付款金額',
+                '結帳金額', '消費金額', '消費總計', '商品總計', '商品金額', '應付金額',
+                '實付金額', '應付', '實付', '找零', '刷卡', '發票', '統編',
                 '統一編號', '載具', '折扣碼', '運費折抵', '訂單編號', '日期', '時間',
-                'subtotal', 'total', 'tax', 'change', 'visa', 'mastercard'
+                'subtotal', 'total', 'grand total', 'amount due', 'tax', 'change', 'visa', 'mastercard'
             ];
 
             const items = [];
